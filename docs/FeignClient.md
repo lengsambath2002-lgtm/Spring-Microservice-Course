@@ -1,6 +1,8 @@
 # FeignClient
 
 ## Table of Contents
+> 📚 **Topic 8 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Docker Compose](Docker-Compose.md) · Next: [Service Discovery](Service-Discovery.md) →
+
 1. [What is FeignClient?](#1-what-is-feignclient)
 2. [Calling REST Services in Spring Boot](#2-calling-rest-services-in-spring-boot)
 3. [RestTemplate vs. FeignClient vs. WebClient](#3-understanding-resttemplate-vs-feignclient-vs-webclient)

@@ -1,6 +1,8 @@
 # Docker Compose
 
 ## Table of Contents
+> 📚 **Topic 7 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Docker Deployment](Docker.md) · Next: [FeignClient](FeignClient.md) →
+
 - [Compose](#compose)
   - [What is container orchestration?](#what-is-container-orchestration)
   - [What is Docker Compose?](#what-is-docker-compose)

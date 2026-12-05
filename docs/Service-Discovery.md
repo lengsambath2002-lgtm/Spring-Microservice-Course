@@ -1,6 +1,8 @@
 # Service Discovery
 
 ## Table of Contents
+> 📚 **Topic 9 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [FeignClient](FeignClient.md) · Next: [API Gateway](API-Gateway.md) →
+
 1. [What is Service Discovery?](#1-what-is-service-discovery)
 2. [Understanding Popular Service Discovery Tools](#2-understanding-popular-service-discovery-tools)
 3. [Benefits of Using a Service Registry](#3-benefits-of-using-a-service-registry)

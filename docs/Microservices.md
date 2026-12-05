@@ -1,6 +1,8 @@
 # Introduction to Microservices
 
 ## Table of Contents
+> 📚 **Topic 1 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · Start here · Next: [Gradle](Gradle.md) →
+
 - [Monolith vs. Microservice](#monolith-vs-microservice)
   - [What is Monolith Architecture?](#what-is-monolith-architecture)
   - [Benefits of the Monolith Architecture](#benefits-of-the-monolith-architecture)

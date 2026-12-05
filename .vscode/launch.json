@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "spring-microservice (8080)",
+      "request": "launch",
+      "mainClass": "com.lsb.spring_microservice.SpringMicroserviceApplication",
+      "projectName": "spring-microservice"
+    },
+    {
+      "type": "java",
+      "name": "user-service (8081)",
+      "request": "launch",
+      "mainClass": "com.lsb.user_servicce.UserServiceApplication",
+      "projectName": "user-service"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "All services",
+      "configurations": ["user-service (8081)", "spring-microservice (8080)"],
+      "stopAll": true
+    }
+  ]
+}

@@ -23,8 +23,8 @@ services:
 
   user-service:
     build:
-      context: "./user service"   # quoted because the folder name has a space
-      dockerfile: Dockerfile
+      context: .                  # repo root: the Gradle wrapper lives there
+      dockerfile: user-service/Dockerfile
     image: lsb23/user-service:0.0.1
     container_name: user-service
     ports:
@@ -34,6 +34,29 @@ services:
     restart: on-failure
     networks:
       - backend
+
+  # ---------- infrastructure ----------
+  postgres:
+    image: postgres:17
+    container_name: postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}          # read from .env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"                            # so services started with bootRun can connect
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      retries: 5
+    restart: on-failure
+    networks:
+      - backend
+
+volumes:
+  pg-data:
 
 networks:
   backend:

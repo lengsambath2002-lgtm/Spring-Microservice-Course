@@ -34,7 +34,15 @@ out/
 /.nb-gradle/
 
 ### VS Code ###
-.vscode/
+# Share the team config, ignore personal files
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/extensions.json
 
 ### Local tools ###
 install.cmd
+
+### Secrets ###
+.env

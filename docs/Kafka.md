@@ -1,6 +1,8 @@
 # Apache Kafka
 
 ## Table of Contents
+> 📚 **Topic 15 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [RabbitMQ](RabbitMQ.md) · Next: [OAuth2 & OpenID Connect](OAuth2.md) →
+
 1. [Understanding Apache Kafka](#1-understanding-apache-kafka)
 2. [Apache Kafka vs. Confluent Kafka](#2-apache-kafka-vs-confluent-kafka)
 3. [Four Core Components of a Kafka System](#3-four-core-components-of-a-kafka-system)
