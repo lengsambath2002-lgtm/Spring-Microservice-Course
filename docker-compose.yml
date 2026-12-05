@@ -1,0 +1,40 @@
+# Run:   docker compose up -d --build
+# Logs:  docker compose logs -f
+# Stop:  docker compose down
+
+services:
+  spring-microservice:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lsb23/spring-microservice:0.0.1
+    container_name: spring-microservice
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      # Other services are reachable by service name, e.g. http://user-service:8081
+      USER_SERVICE_URL: http://user-service:8081
+    depends_on:
+      - user-service
+    restart: on-failure
+    networks:
+      - backend
+
+  user-service:
+    build:
+      context: "./user service"   # quoted because the folder name has a space
+      dockerfile: Dockerfile
+    image: lsb23/user-service:0.0.1
+    container_name: user-service
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081           # maps to server.port in application.properties
+    restart: on-failure
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
