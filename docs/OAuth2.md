@@ -1,6 +1,8 @@
 # OAuth2 & OpenID Connect
 
 ## Table of Contents
+> 📚 **Topic 16 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Apache Kafka](Kafka.md) · Next: [Keycloak](Keycloak.md) →
+
 1. [Understand OAuth2](#1-understand-oauth2)
    - [The problem OAuth2 solves](#the-problem-oauth2-solves)
    - [The four roles](#the-four-roles)

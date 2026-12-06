@@ -1,6 +1,8 @@
 # API Gateway
 
 ## Table of Contents
+> 📚 **Topic 10 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Service Discovery](Service-Discovery.md) · Next: [Spring Cloud Config Server](Spring-Cloud-Config.md) →
+
 1. [Understanding API Gateway](#1-understanding-api-gateway)
    - [What is an API Gateway?](#what-is-an-api-gateway)
    - [Understanding how an API Gateway works](#understanding-how-an-api-gateway-works)

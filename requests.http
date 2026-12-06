@@ -1,0 +1,10 @@
+### Click "Send Request" above each request (REST Client extension)
+
+### user-service status
+GET http://localhost:8081/
+
+### all users
+GET http://localhost:8081/users
+
+### one user
+GET http://localhost:8081/users/1

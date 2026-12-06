@@ -1,6 +1,8 @@
 # Spring Cloud Config Server
 
 ## Table of Contents
+> 📚 **Topic 11 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [API Gateway](API-Gateway.md) · Next: [Circuit Breaker + Distributed Tracing](Circuit-Breaker-Tracing.md) →
+
 1. [Understanding Spring Cloud](#1-understanding-spring-cloud)
    - [What is Spring Cloud?](#what-is-spring-cloud)
    - [Why use Spring Cloud?](#why-use-spring-cloud)

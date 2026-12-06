@@ -1,6 +1,8 @@
 # Message Broker
 
 ## Table of Contents
+> 📚 **Topic 13 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Circuit Breaker + Distributed Tracing](Circuit-Breaker-Tracing.md) · Next: [RabbitMQ](RabbitMQ.md) →
+
 1. [Understanding Microservice Communication](#1-understanding-microservice-communication)
    - [What is a Message Broker?](#what-is-a-message-broker)
    - [Understanding Synchronous vs. Asynchronous Communication](#understanding-synchronous-vs-asynchronous-communication)

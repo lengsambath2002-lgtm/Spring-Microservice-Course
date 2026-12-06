@@ -1,6 +1,8 @@
 # JPA / Hibernate
 
 ## Table of Contents
+> 📚 **Topic 3 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Gradle](Gradle.md) · Next: [Spring Data JPA](Spring-Data-JPA.md) →
+
 - **Part 1**
   - [Object Relational Mapping](#object-relational-mapping)
     - [What is Object Relational Mapping?](#what-is-object-relational-mapping)

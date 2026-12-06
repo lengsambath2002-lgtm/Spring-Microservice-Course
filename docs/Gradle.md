@@ -1,6 +1,8 @@
 # Gradle
 
 ## Table of Contents
+> 📚 **Topic 2 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Introduction to Microservices](Microservices.md) · Next: [JPA / Hibernate](JPA-Hibernate.md) →
+
 - [Understanding Gradle](#understanding-gradle)
   - [What is Gradle?](#what-is-gradle)
   - [Gradle vs. Maven](#gradle-vs-maven)

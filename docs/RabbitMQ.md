@@ -1,6 +1,8 @@
 # RabbitMQ
 
 ## Table of Contents
+> 📚 **Topic 14 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Message Broker](Message-Broker.md) · Next: [Apache Kafka](Kafka.md) →
+
 1. [What is RabbitMQ?](#1-what-is-rabbitmq)
 2. [What is AMQP?](#2-what-is-amqp)
 3. [Four Exchange Types of AMQP](#3-four-exchange-types-of-amqp)

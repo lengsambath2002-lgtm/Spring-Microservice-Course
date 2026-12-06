@@ -1,0 +1,10 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "compose up",   "type": "shell", "command": "docker compose up -d --build", "problemMatcher": [] },
+    { "label": "compose down", "type": "shell", "command": "docker compose down", "problemMatcher": [] },
+    { "label": "compose logs", "type": "shell", "command": "docker compose logs -f", "problemMatcher": [] },
+    { "label": "test all",     "type": "shell", "command": "./gradlew test", "group": { "kind": "test", "isDefault": true }, "problemMatcher": [] },
+    { "label": "build all",    "type": "shell", "command": "./gradlew build", "group": { "kind": "build", "isDefault": true }, "problemMatcher": [] }
+  ]
+}

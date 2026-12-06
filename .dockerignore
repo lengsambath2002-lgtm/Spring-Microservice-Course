@@ -1,8 +1,9 @@
-build
-.gradle
+**/build
+**/.gradle
 .idea
-*.iml
+**/*.iml
 HELP.md
 install.cmd
-user service
 docker-compose.yml
+.vscode
+docs

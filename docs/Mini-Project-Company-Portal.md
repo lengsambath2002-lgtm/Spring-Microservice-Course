@@ -3,6 +3,8 @@
 A hands-on project that **uses every topic in the learning path (1–17)**. You build a small **Company Portal** where employees view colleagues, request leave, and receive announcements and notifications.
 
 ## Table of Contents
+> 📚 **Topic 18 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Keycloak](Keycloak.md)
+
 1. [Goal and Features](#1-goal-and-features)
 2. [Architecture](#2-architecture)
 3. [Services](#3-services)
@@ -24,6 +26,17 @@ A hands-on project that **uses every topic in the learning path (1–17)**. You 
 > - Security: Keycloak 26.8
 > - Tracing: Zipkin
 > - Run with Docker Compose
+
+> **Starting point in this repo:** the [`user-service/`](../user-service) module is the seed of this project. It grows into **employee-service** (port **8081**, the same port it uses today), and its sample users *Alice* and *Bob* become the portal's test users (§7).
+>
+> | Today (`user-service`) | In the portal (`employee-service`) | Milestone |
+> |---|---|---|
+> | In-memory `List<Map>` of users | `Employee` entity + Spring Data JPA repository | M1 |
+> | `GET /users`, `GET /users/{id}` | `GET /api/employees`, `GET /api/employees/{id}` (paging, validation, errors) | M1 |
+> | `UserControllerTest` | `@DataJpaTest` + `@WebMvcTest` tests | M2 |
+> | `user-service/Dockerfile` + `docker-compose.yml` | Same, plus Postgres `employee_db` | M3 |
+> | `spring-microservice` calls it with `USER_SERVICE_URL` | leave-service calls it with Feign through Eureka | M4–M5 |
+> | Package `com.lsb.user_servicce` | Package `com.lsb.portal.employee` (§8) | M1 |
 
 ---
 
@@ -268,10 +281,15 @@ leave-service ──Feign + same Bearer JWT──► employee-service
 
 ## 8. Project Structure
 
+### Repository layout
+
 ```
 company-portal/
-├── docker-compose.yml
+├── README.md                             ← how to run it (M12)
+├── docker-compose.yml                    ← every container (§9)
 ├── .env                                  ← passwords (git-ignored)
+├── .env.example                          ← the same keys with dummy values (committed)
+├── requests.http                         ← sample requests (or a Postman collection)
 ├── docker/
 │   ├── postgres/init.sql                 ← creates employee_db, department_db, leave_db
 │   └── keycloak/company-realm.json       ← realm, roles, clients, test users (imported at startup)
@@ -280,21 +298,220 @@ company-portal/
 │   ├── employee-service.yml
 │   ├── department-service.yml
 │   ├── leave-service.yml                 ← feign + resilience4j + rabbit
-│   ├── notification-service.yml
-│   ├── announcement-service.yml
+│   ├── notification-service.yml          ← rabbit + kafka consumer
+│   ├── announcement-service.yml          ← kafka producer
 │   └── api-gateway.yml                   ← routes
-├── config-server/
-├── discovery-server/
-├── api-gateway/
-├── employee-service/
-├── department-service/
-├── leave-service/
-├── notification-service/
-└── announcement-service/
-     each: build.gradle · settings.gradle · gradlew · Dockerfile · src/main · src/test
+│
+│   # ---------- platform ----------
+├── config-server/                        :8888
+├── discovery-server/                     :8761
+├── api-gateway/                          :8080
+│   # ---------- business ----------
+├── employee-service/                     :8081
+├── department-service/                   :8082
+├── leave-service/                        :8083
+├── notification-service/                 :8084
+└── announcement-service/                 :8085
+     each one: build.gradle · settings.gradle · gradlew · gradle/wrapper/ · Dockerfile · src/main · src/test
 ```
 
-Package convention: `com.lsb.portal.<service>` with sub-packages `controller`, `service`, `repository`, `entity`, `dto`, `client` (Feign), `messaging`, `config`, `exception`.
+**Package convention:** `com.lsb.portal.<service>` (for example `com.lsb.portal.employee`), with these sub-packages:
+
+| Package | Holds |
+|---|---|
+| `controller` | `@RestController` classes: HTTP in, DTOs out |
+| `service` | Business rules and `@Transactional` work |
+| `repository` | Spring Data JPA interfaces |
+| `entity` | `@Entity` classes and their enums |
+| `dto` | Request and response records (never expose entities) |
+| `client` | `@FeignClient` interfaces for calling other services |
+| `messaging` | Event records, publishers and listeners (RabbitMQ, Kafka) |
+| `config` | `@Configuration` classes: security, OpenAPI, broker setup |
+| `exception` | Custom exceptions and the `@RestControllerAdvice` handler |
+
+A service only has the packages it needs. Event records such as `LeaveRequestedEvent` are **copied** into each service that uses them instead of living in a shared library, so services can change and deploy independently.
+
+### Platform services
+
+```
+config-server/
+├── build.gradle                          ← spring-cloud-config-server
+├── Dockerfile
+└── src/main/
+    ├── java/com/lsb/portal/config/
+    │   └── ConfigServerApplication.java  ← @EnableConfigServer
+    └── resources/application.yml         ← port 8888, profile "native", search-locations: file:/config-repo
+
+discovery-server/
+├── build.gradle                          ← spring-cloud-starter-netflix-eureka-server
+├── Dockerfile
+└── src/main/
+    ├── java/com/lsb/portal/discovery/
+    │   └── DiscoveryServerApplication.java  ← @EnableEurekaServer
+    └── resources/application.yml         ← port 8761, register-with-eureka: false, fetch-registry: false
+
+api-gateway/
+├── build.gradle                          ← gateway-server-webflux, eureka-client, oauth2-resource-server
+├── Dockerfile
+└── src/main/
+    ├── java/com/lsb/portal/gateway/
+    │   ├── ApiGatewayApplication.java
+    │   └── config/
+    │       ├── SecurityConfig.java       ← SecurityWebFilterChain: every /api/** needs a valid JWT (M11)
+    │       └── KeycloakRoleConverter.java  ← realm_access.roles → ROLE_* authorities
+    └── resources/application.yml         ← name + spring.config.import; routes live in config-repo/api-gateway.yml
+```
+
+### Business services
+
+```
+employee-service/
+├── build.gradle                          ← web, data-jpa, postgresql, validation, springdoc, eureka, config, resource-server
+├── Dockerfile
+└── src/
+    ├── main/
+    │   ├── java/com/lsb/portal/employee/
+    │   │   ├── EmployeeServiceApplication.java
+    │   │   ├── controller/
+    │   │   │   └── EmployeeController.java      ← /api/employees, /me, /{id}/manager
+    │   │   ├── service/
+    │   │   │   └── EmployeeService.java         ← find by JWT sub, directory search, CRUD
+    │   │   ├── repository/
+    │   │   │   └── EmployeeRepository.java      ← findByKeycloakId, search with Pageable
+    │   │   ├── entity/
+    │   │   │   └── Employee.java                ← §4
+    │   │   ├── dto/
+    │   │   │   ├── EmployeeRequest.java         ← @NotBlank, @Email validation
+    │   │   │   ├── EmployeeResponse.java
+    │   │   │   └── EmployeeMapper.java          ← entity ↔ DTO
+    │   │   ├── config/
+    │   │   │   ├── SecurityConfig.java          ← resource server + @EnableMethodSecurity
+    │   │   │   ├── KeycloakRoleConverter.java
+    │   │   │   └── OpenApiConfig.java           ← Swagger UI title and bearer-token button
+    │   │   └── exception/
+    │   │       ├── NotFoundException.java
+    │   │       └── GlobalExceptionHandler.java  ← ProblemDetail: 400 / 404 / 409
+    │   └── resources/
+    │       ├── application.yml                  ← name + spring.config.import=configserver:
+    │       └── application-local.yml            ← H2 for M1 (before Docker and Postgres)
+    └── test/java/com/lsb/portal/employee/
+        ├── repository/EmployeeRepositoryTest.java  ← @DataJpaTest
+        ├── controller/EmployeeControllerTest.java  ← @WebMvcTest + MockMvc + @MockitoBean
+        └── service/EmployeeServiceTest.java        ← plain Mockito unit test
+
+department-service/                        ← same layout as employee-service
+├── build.gradle · Dockerfile
+└── src/
+    ├── main/java/com/lsb/portal/department/
+    │   ├── DepartmentServiceApplication.java
+    │   ├── controller/DepartmentController.java    ← /api/departments
+    │   ├── service/DepartmentService.java          ← unique code check → 409
+    │   ├── repository/DepartmentRepository.java    ← existsByCode
+    │   ├── entity/Department.java
+    │   ├── dto/  DepartmentRequest.java · DepartmentResponse.java
+    │   ├── config/  SecurityConfig.java · KeycloakRoleConverter.java · OpenApiConfig.java
+    │   └── exception/  NotFoundException.java · ConflictException.java · GlobalExceptionHandler.java
+    └── test/java/com/lsb/portal/department/
+        ├── repository/DepartmentRepositoryTest.java
+        └── controller/DepartmentControllerTest.java
+
+leave-service/
+├── build.gradle                          ← web, data-jpa, postgresql, openfeign, resilience4j, amqp, springdoc, …
+├── Dockerfile
+└── src/
+    ├── main/java/com/lsb/portal/leave/
+    │   ├── LeaveServiceApplication.java         ← @EnableFeignClients
+    │   ├── controller/
+    │   │   └── LeaveController.java             ← /api/leaves, /me, /team, /{id}/approve|reject|cancel
+    │   ├── service/
+    │   │   ├── LeaveService.java                ← business rules + publish events (§11)
+    │   │   └── EmployeeLookup.java              ← @CircuitBreaker + @Retry around the Feign call
+    │   ├── client/
+    │   │   └── EmployeeClient.java              ← @FeignClient(name = "employee-service")
+    │   ├── repository/
+    │   │   └── LeaveRequestRepository.java      ← existsOverlap query
+    │   ├── entity/
+    │   │   ├── LeaveRequest.java                ← §4
+    │   │   ├── LeaveType.java                   ← VACATION | SICK | OTHER
+    │   │   └── LeaveStatus.java                 ← PENDING | APPROVED | REJECTED | CANCELLED
+    │   ├── dto/
+    │   │   ├── CreateLeaveRequest.java
+    │   │   ├── LeaveResponse.java
+    │   │   └── EmployeeDto.java                 ← what employee-service returns; unknown() for the fallback
+    │   ├── messaging/
+    │   │   ├── LeaveRequestedEvent.java
+    │   │   └── LeaveDecidedEvent.java
+    │   ├── config/
+    │   │   ├── RabbitConfig.java                ← portal.exchange, JSON message converter
+    │   │   ├── FeignConfig.java                 ← bearer token relay interceptor (§11)
+    │   │   └── SecurityConfig.java · KeycloakRoleConverter.java · OpenApiConfig.java
+    │   └── exception/
+    │       ├── BadRequestException.java · ConflictException.java · NotFoundException.java
+    │       └── GlobalExceptionHandler.java
+    └── test/java/com/lsb/portal/leave/
+        ├── service/LeaveServiceTest.java        ← date rules, overlap → 409, only the manager can approve
+        ├── service/EmployeeLookupTest.java      ← fallback when employee-service is down
+        ├── repository/LeaveRequestRepositoryTest.java  ← existsOverlap cases
+        └── controller/LeaveControllerTest.java  ← 201, 400, 403 by role
+
+notification-service/                      ← no REST API and no database: it only listens
+├── build.gradle                          ← amqp, kafka, actuator, eureka, config
+├── Dockerfile
+└── src/
+    ├── main/java/com/lsb/portal/notification/
+    │   ├── NotificationServiceApplication.java
+    │   ├── messaging/
+    │   │   ├── LeaveEventListener.java          ← @RabbitListener(queues = "notification.leave")
+    │   │   ├── AnnouncementListener.java        ← @KafkaListener(topics = "company.announcements")
+    │   │   ├── LeaveRequestedEvent.java         ← copied from leave-service
+    │   │   ├── LeaveDecidedEvent.java
+    │   │   └── AnnouncementPublishedEvent.java  ← copied from announcement-service
+    │   ├── service/
+    │   │   └── NotificationService.java         ← log the message (or send an email as a stretch goal)
+    │   └── config/
+    │       ├── RabbitConfig.java                ← queue, binding "leave.*", portal.dlx + DLQ
+    │       └── KafkaConfig.java                 ← JSON deserializer, trusted packages, error handler
+    └── test/java/com/lsb/portal/notification/
+        └── messaging/LeaveEventListenerTest.java
+
+announcement-service/
+├── build.gradle                          ← web, kafka, springdoc, actuator, eureka, config, resource-server
+├── Dockerfile
+└── src/
+    ├── main/java/com/lsb/portal/announcement/
+    │   ├── AnnouncementServiceApplication.java
+    │   ├── controller/
+    │   │   └── AnnouncementController.java      ← POST → 202 Accepted, GET recent
+    │   ├── service/
+    │   │   └── AnnouncementService.java         ← keeps the last 50 in memory for GET
+    │   ├── dto/
+    │   │   └── CreateAnnouncementRequest.java
+    │   ├── messaging/
+    │   │   ├── AnnouncementPublisher.java       ← KafkaTemplate, key = audience
+    │   │   └── AnnouncementPublishedEvent.java
+    │   └── config/
+    │       ├── KafkaTopicConfig.java            ← NewTopic "company.announcements", 3 partitions
+    │       └── SecurityConfig.java · KeycloakRoleConverter.java · OpenApiConfig.java
+    └── test/java/com/lsb/portal/announcement/
+        └── controller/AnnouncementControllerTest.java
+```
+
+### Which topics each part practices
+
+| Folder or package | Topics |
+|---|---|
+| `build.gradle`, `settings.gradle`, `gradlew` | 2 |
+| `entity/`, `repository/` | 3, 4 |
+| `src/test/` | 5 |
+| `Dockerfile`, `docker-compose.yml` | 6, 7 |
+| `client/` (Feign) | 8 |
+| `discovery-server/` | 9 |
+| `api-gateway/` | 10 |
+| `config-server/`, `config-repo/` | 11 |
+| `EmployeeLookup` (Resilience4j), Zipkin settings in `config-repo/application.yml` | 12 |
+| `messaging/` with RabbitMQ | 13, 14 |
+| `messaging/` with Kafka | 13, 15 |
+| `SecurityConfig`, `KeycloakRoleConverter`, `docker/keycloak/` | 16, 17 |
 
 ---
 

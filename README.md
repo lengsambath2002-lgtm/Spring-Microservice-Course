@@ -79,7 +79,7 @@ spring microservice/
 ├── src/main/java/com/lsb/spring_microservice/
 │   ├── SpringMicroserviceApplication.java
 │   └── HomeController.java
-└── user service/
+└── user-service/                   ← mini project seed (becomes employee-service)
     ├── Dockerfile                  ← user-service image
     ├── build.gradle
     └── src/main/java/com/lsb/user_servicce/
@@ -93,6 +93,8 @@ spring microservice/
 |---|---|---|
 | spring-microservice | `lsb23/spring-microservice:0.0.1` | 8080 |
 | user-service | `lsb23/user-service:0.0.1` | 8081 |
+
+> **user-service is part of the mini project.** It is the first version of the Company Portal's **employee-service** (same port 8081). See [Starting point in this repo](docs/Mini-Project-Company-Portal.md#mini-project-company-portal) for how it grows, milestone by milestone.
 
 ## Tech Stack
 - Java 17
@@ -110,7 +112,7 @@ docker compose down
 
 Without Docker:
 ```powershell
-cd "user service"; .\gradlew bootRun --args='--server.port=8081'   # port 8081
+.\gradlew :user-service:bootRun                                     # port 8081
 .\gradlew bootRun                                                  # port 8080
 ```
 

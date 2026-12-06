@@ -1,6 +1,8 @@
 # Keycloak
 
 ## Table of Contents
+> 📚 **Topic 17 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [OAuth2 & OpenID Connect](OAuth2.md) · Next: [Company Portal](Mini-Project-Company-Portal.md) →
+
 1. [What is an Authentication Server?](#1-what-is-an-authentication-server)
 2. [Understanding Keycloak](#2-understanding-keycloak)
 3. [Understanding Keycloak Configuration](#3-understanding-keycloak-configuration)

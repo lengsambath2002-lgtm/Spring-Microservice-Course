@@ -1,0 +1,5 @@
+package com.lsb.portal.leave.dto;
+
+public record LeaveResponse() {
+
+}

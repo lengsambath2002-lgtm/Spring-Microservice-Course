@@ -1,0 +1,15 @@
+{
+  "java.configuration.updateBuildConfiguration": "automatic",
+  "java.import.gradle.wrapper.enabled": true,
+  "java.compile.nullAnalysis.mode": "automatic",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": { "source.organizeImports": "explicit" },
+  "files.exclude": {
+    "**/.gradle": true,
+    "**/build": true,
+    "**/bin": true,
+    "**/.idea": true,
+    "**/*.iml": true
+  },
+  "spring-boot.ls.problem.application-properties.enabled": true
+}

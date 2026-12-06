@@ -1,6 +1,8 @@
 # Spring Data JPA
 
 ## Table of Contents
+> 📚 **Topic 4 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [JPA / Hibernate](JPA-Hibernate.md) · Next: [Spring Boot Testing](Spring-Boot-Testing.md) →
+
 - [Spring Data](#spring-data)
   - [What is Spring Data?](#what-is-spring-data)
   - [Modules of Spring Data](#modules-of-spring-data)

@@ -1,1 +1,5 @@
-rootProject.name = 'spring_microservice'
+rootProject.name = 'spring-microservice'
+
+// Each microservice is a subproject. Add new ones here, e.g. include 'api-gateway'
+include 'user-service'
+include 'department-service'

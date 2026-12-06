@@ -1,6 +1,8 @@
 # Circuit Breaker + Distributed Tracing
 
 ## Table of Contents
+> 📚 **Topic 12 of 18** in [Topics (learning path)](../README.md#topics-learning-path) · ← Previous: [Spring Cloud Config Server](Spring-Cloud-Config.md) · Next: [Message Broker](Message-Broker.md) →
+
 1. [Understanding Circuit Breakers](#1-understanding-circuit-breakers)
    - [What is a Circuit Breaker?](#what-is-a-circuit-breaker)
    - [Understanding Failures in Microservices](#understanding-failures-in-microservices)
