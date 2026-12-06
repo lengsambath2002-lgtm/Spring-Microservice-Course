@@ -31,7 +31,7 @@ spring:
     open-in-view: false       # no lazy loading in controllers; keep DB work in the service layer
 
   mvc:
-    problem details:
+    problemdetails:
       enabled: true           # Spring's own errors (e.g. 405, bad JSON) also use the ProblemDetail format
 
 # Swagger UI: http://localhost:8082/swagger-ui.html

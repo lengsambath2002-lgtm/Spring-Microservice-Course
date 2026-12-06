@@ -35,6 +35,26 @@ services:
     networks:
       - backend
 
+  department-service:
+    build:
+      context: .                  # repo root: the Gradle wrapper lives there
+      dockerfile: department-service/Dockerfile
+    image: lsb23/department-service:0.0.1
+    container_name: department-service
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: 8082           # maps to server.port in application.yml
+      DB_HOST: postgres           # the postgres container, not localhost
+      POSTGRES_USER: ${POSTGRES_USER}          # read from .env
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy   # wait until Postgres accepts connections
+    restart: on-failure
+    networks:
+      - backend
+
   # ---------- infrastructure ----------
   postgres:
     image: postgres:17
