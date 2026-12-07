@@ -1,0 +1,24 @@
+# discovery-server (topic 9): Eureka registry. Dashboard: http://localhost:8761
+server:
+  port: 8761
+
+spring:
+  application:
+    name: discovery-server
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    register-with-eureka: false   # the server does not register with itself
+    fetch-registry: false         # ...and does not need a copy of the registry
+  server:
+    # Course setting: don't wait 5 minutes before the dashboard is ready / evictions start
+    wait-time-in-ms-when-sync-empty: 0
+    enable-self-preservation: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

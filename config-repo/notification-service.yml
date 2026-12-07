@@ -1,0 +1,36 @@
+# notification-service (topics 13, 14, 15): only listens, no REST API, no database
+server:
+  port: 8084
+
+spring:
+  # ---- RabbitMQ (topic 14): leave events ----
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    listener:
+      simple:
+        observation-enabled: true
+        default-requeue-rejected: false     # a message that keeps failing goes to the DLQ, not back to the queue
+        retry:
+          enabled: true                     # try 3 times (1s, 2s) before giving up
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+
+  # ---- Kafka (topic 15): company announcements ----
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest           # a NEW group reads the topic from the beginning (replay)
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.json.value.default.type: com.lsb.portal.notification.messaging.AnnouncementPublishedEvent
+        spring.json.use.type.headers: false     # ignore the producer's class name, use the type above
+    listener:
+      observation-enabled: true
+

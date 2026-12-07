@@ -1,0 +1,43 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+    id 'io.spring.dependency-management'
+}
+
+group = 'com.lsb'
+version = '0.0.1-SNAPSHOT'
+description = 'api gateway: single entry point, routes + JWT check (topics 10, 16, 17)'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// Spring Cloud BOM: picks matching versions for every spring-cloud-* dependency (no versions below)
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+    }
+}
+
+dependencies {
+    implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'  // reactive gateway
+    implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'   // lb://service-name
+    implementation 'org.springframework.cloud:spring-cloud-starter-config'                  // routes come from config-repo
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-zipkin'                    // tracing (topic 12)
+    implementation "org.springdoc:springdoc-openapi-starter-webflux-ui:${springdocVersion}"  // one Swagger UI for all services
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

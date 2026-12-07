@@ -1,0 +1,8 @@
+# notification-service: only the name and WHERE to get the rest of the settings
+# (config-repo/notification-service.yml: RabbitMQ + Kafka consumer settings).
+spring:
+  application:
+    name: notification-service
+  config:
+    import:
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

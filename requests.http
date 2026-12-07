@@ -1,10 +1,133 @@
-### Click "Send Request" above each request (REST Client extension)
+### Company Portal: click "Send Request" above each block
+### (VS Code REST Client extension or IntelliJ HTTP client). Start with: docker compose up -d --build
 
-### user-service status
-GET http://localhost:8081/
+@gateway = http://localhost:8080
+@keycloak = http://localhost:8180/realms/company/protocol/openid-connect/token
 
-### all users
-GET http://localhost:8081/users
+### ---------- 1. Log in (dev-only password grant on client "portal-dev") ----------
 
-### one user
-GET http://localhost:8081/users/1
+# @name alice
+POST {{keycloak}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=portal-dev&username=alice&password=alice
+
+###
+# @name bob
+POST {{keycloak}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=portal-dev&username=bob&password=bob
+
+###
+# @name hana
+POST {{keycloak}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=portal-dev&username=hana&password=hana
+
+### ---------- 2. Directory (any logged-in user) ----------
+
+### No token → 401
+GET {{gateway}}/api/employees
+
+### Departments
+GET {{gateway}}/api/departments
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Employees in department 1, page 0, 5 per page, sorted by last name
+GET {{gateway}}/api/employees?departmentId=1&page=0&size=5&sort=lastName
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Search by name
+GET {{gateway}}/api/employees?name=ali
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Who am I? (JWT "sub" → employee)
+GET {{gateway}}/api/employees/me
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### ---------- 3. HR (HR_ADMIN only) ----------
+
+### Alice is not HR → 403
+POST {{gateway}}/api/departments
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"code":"OPS","name":"Operations"}
+
+### Hana creates a department → 201
+POST {{gateway}}/api/departments
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"code":"OPS","name":"Operations","description":"Facilities and logistics"}
+
+### Hana adds an employee → 201 (invalid email → 400 with field errors)
+POST {{gateway}}/api/employees
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"firstName":"Sophea","lastName":"Chan","email":"sophea@lsb.com","jobTitle":"Designer","departmentId":1,"managerId":2}
+
+### ---------- 4. Leave (Feign + circuit breaker + RabbitMQ) ----------
+
+### Alice requests leave → 201, notification to Bob
+# @name leave
+POST {{gateway}}/api/leaves
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"type":"VACATION","startDate":"2027-01-10","endDate":"2027-01-14","reason":"Family trip"}
+
+### Same dates again → 409
+POST {{gateway}}/api/leaves
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"type":"SICK","startDate":"2027-01-12","endDate":"2027-01-13"}
+
+### My requests
+GET {{gateway}}/api/leaves/me
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Bob: pending requests of his team
+GET {{gateway}}/api/leaves/team
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Alice tries to approve → 403
+PUT {{gateway}}/api/leaves/{{leave.response.body.id}}/approve
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Bob approves → 200, notification to Alice
+PUT {{gateway}}/api/leaves/{{leave.response.body.id}}/approve
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Bob rejects (409 if already decided)
+PUT {{gateway}}/api/leaves/{{leave.response.body.id}}/reject
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Alice cancels her own PENDING request
+PUT {{gateway}}/api/leaves/{{leave.response.body.id}}/cancel
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### ---------- 5. Announcements (Kafka) ----------
+
+### Hana publishes → 202 Accepted
+POST {{gateway}}/api/announcements
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"title":"Office closed","body":"The office is closed on Friday for maintenance","audience":"ALL"}
+
+### Recent announcements
+GET {{gateway}}/api/announcements
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### ---------- 6. Platform ----------
+
+### Routes known to the gateway
+GET {{gateway}}/actuator/health
+
+### Config that leave-service receives
+GET http://localhost:8888/leave-service/default

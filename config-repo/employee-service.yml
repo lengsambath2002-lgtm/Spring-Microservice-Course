@@ -1,0 +1,14 @@
+# employee-service (topics 3, 4, 5): employee directory
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/employee_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: true
+
+portal:
+  seed-data: true                    # insert Alice, Bob, Hana on first start (see DataSeeder)

@@ -1,0 +1,58 @@
+# leave-service (topics 8, 12, 14): leave requests
+server:
+  port: 8083
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/leave_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  # ---- RabbitMQ (topic 14): publishes LeaveRequested / LeaveDecided ----
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    template:
+      observation-enabled: true      # the trace id travels inside the message headers
+
+  # ---- Feign (topic 8): timeouts for calls to employee-service ----
+  cloud:
+    openfeign:
+      client:
+        config:
+          employee-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+
+# ---- Resilience4j (topic 12): protect the Feign call to employee-service ----
+resilience4j:
+  circuitbreaker:
+    instances:
+      employee-service:
+        register-health-indicator: true          # state shows in /actuator/health
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10                  # look at the last 10 calls
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50               # >= 50% failed → OPEN (stop calling)
+        wait-duration-in-open-state: 10s         # then HALF_OPEN: let a few test calls through
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - feign.FeignException$NotFound        # 404 is a valid answer, not a failure
+          - feign.FeignException$Forbidden
+  retry:
+    instances:
+      employee-service:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException   # circuit OPEN: don't retry
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true

@@ -1,5 +1,19 @@
 rootProject.name = 'spring-microservice'
 
-// Each microservice is a subproject. Add new ones here, e.g. include 'api-gateway'
+// Each microservice is a subproject of this one Gradle build (docs/Gradle.md: multi-project build).
+// Build one service:  ./gradlew :leave-service:build      Build everything:  ./gradlew build
+
+// course warm-up app
 include 'user-service'
-include 'department-service'
+
+// ---------- Company Portal: platform ----------
+include 'config-server'          // :8888  Spring Cloud Config (topic 11)
+include 'discovery-server'       // :8761  Eureka (topic 9)
+include 'api-gateway'            // :8080  Spring Cloud Gateway (topic 10)
+
+// ---------- Company Portal: business ----------
+include 'employee-service'       // :8081
+include 'department-service'     // :8082
+include 'leave-service'          // :8083  Feign + Resilience4j + RabbitMQ
+include 'notification-service'   // :8084  RabbitMQ + Kafka consumer
+include 'announcement-service'   // :8085  Kafka producer

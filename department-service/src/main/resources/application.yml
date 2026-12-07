@@ -1,41 +1,15 @@
-# department-service settings (Postgres).
-# Start the database first:  docker compose up -d postgres
-
-server:
-  port: 8082
-
+# department-service: only the name and WHERE to get the rest of the settings.
+# Everything else (port, datasource, eureka, zipkin, security) is in config-repo/department-service.yml
+# and config-repo/application.yml, served by config-server (topic 11).
+#
+# Run locally:  docker compose up -d postgres keycloak zipkin rabbitmq kafka config-server discovery-server
+#               ./gradlew :department-service:bootRun
 spring:
   application:
-    name: department-service
-
-  # Read POSTGRES_USER / POSTGRES_PASSWORD from the repo-root .env file
-  # (works when started from the repo root or from department-service/)
+    name: department-service          # = the file name config-server looks for, and the name in Eureka
   config:
     import:
+      # DB_USER / DB_PASSWORD from the repo-root .env (works from the repo root or the service folder)
       - optional:file:.env[.properties]
       - optional:file:../.env[.properties]
-
-  # Postgres in Docker. When this service runs inside Docker Compose, set DB_HOST=postgres.
-  datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:5432/department_db
-    username: ${POSTGRES_USER}
-    password: ${POSTGRES_PASSWORD}
-
-  jpa:
-    hibernate:
-      ddl-auto: update        # create/alter tables from the @Entity classes
-    show-sql: true            # print SQL in the console
-    properties:
-      hibernate:
-        format_sql: true
-    open-in-view: false       # no lazy loading in controllers; keep DB work in the service layer
-
-  mvc:
-    problemdetails:
-      enabled: true           # Spring's own errors (e.g. 405, bad JSON) also use the ProblemDetail format
-
-# Swagger UI: http://localhost:8082/swagger-ui.html
-springdoc:
-  swagger-ui:
-    operations-sorter: method
-    try-it-out-enabled: true
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

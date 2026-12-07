@@ -1,0 +1,19 @@
+# announcement-service (topic 15): publishes announcements to Kafka
+server:
+  port: 8085
+
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all                             # wait until the broker has stored the message
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer   # record value as JSON
+      properties:
+        spring.json.add.type.headers: false # don't send our class name; consumers choose their own type
+    template:
+      observation-enabled: true             # trace id travels in the Kafka record headers
+
+portal:
+  announcements:
+    topic: company.announcements

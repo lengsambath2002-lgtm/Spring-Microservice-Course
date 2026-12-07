@@ -1,0 +1,66 @@
+# ============================================================================
+# Shared by EVERY service that reads its config from config-server (topic 11).
+# A service gets:  application.yml (this file)  +  <service-name>.yml
+# Values like ${EUREKA_URL:http://localhost:8761/eureka} mean
+# "use env var EUREKA_URL, or the default after ':' when running locally".
+# ============================================================================
+
+# ---- Service discovery (topic 9) ----
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true            # register the container IP, reachable from other containers
+
+# ---- Actuator + distributed tracing (topic 12) ----
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      show-details: always
+  tracing:
+    sampling:
+      probability: 1.0                 # trace 100% of requests (course setting; use ~0.1 in production)
+    export:
+      zipkin:
+        endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+# Every log line shows [service, traceId, spanId] so you can match logs to a Zipkin trace
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
+
+# ---- Security (topics 16, 17) ----
+# Containers reach Keycloak at http://keycloak:8080, but tokens say iss=http://localhost:8180.
+# So: download the signing keys from the internal address (jwk-set-uri) and check the
+# issuer against the public address (issuer-uri). See docs/Mini-Project-Company-Portal.md §7.
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/company}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/company/protocol/openid-connect/certs}
+
+  # ---- JPA defaults (topics 3, 4): used by the services that have a database ----
+  jpa:
+    hibernate:
+      ddl-auto: update               # create/alter tables from the @Entity classes
+    open-in-view: false              # no lazy loading in controllers; keep DB work in the service layer
+    properties:
+      hibernate:
+        format_sql: true
+
+  mvc:
+    problemdetails:
+      enabled: true                  # Spring's own errors (405, bad JSON, ...) also use ProblemDetail
+
+# Swagger UI on each service: http://localhost:<port>/swagger-ui.html
+springdoc:
+  swagger-ui:
+    operations-sorter: method
+    try-it-out-enabled: true

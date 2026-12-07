@@ -1,23 +1,23 @@
+# syntax=docker/dockerfile:1
 # Build context is the repo root (see docker-compose.yml), because the
-# Gradle wrapper and settings.gradle live there.
+# Gradle wrapper and settings.gradle (which includes every service) live there.
+# Topic 6 (Docker): multi-stage build = a big JDK image to build, a small JRE image to run.
 
 # ---- Stage 1: build the jar ----
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /app
-COPY gradlew settings.gradle build.gradle gradle.properties ./
-COPY gradle gradle
-# settings.gradle includes every subproject, so Gradle needs each one's build file
-COPY user-service/build.gradle user-service/
-COPY department-service/build.gradle department-service/
+# Copy the whole build (.dockerignore keeps out build/, .gradle/, docs/, .env ...)
+COPY . .
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
-# Download dependencies first so this layer is cached between builds
-RUN ./gradlew :user-service:dependencies --no-daemon > /dev/null 2>&1 || true
-COPY user-service/src user-service/src
-RUN ./gradlew :user-service:bootJar --no-daemon
+# The cache mount keeps Gradle's downloaded dependencies between builds; "locked" = one build at a time uses it
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked ./gradlew :user-service:bootJar --no-daemon
 
 # ---- Stage 2: run the jar ----
 FROM eclipse-temurin:25-jre
 WORKDIR /app
+# Don't run as root inside the container
+RUN useradd --system --no-create-home spring
+USER spring
 COPY --from=build /app/user-service/build/libs/*.jar app.jar
 EXPOSE 8081
 ENTRYPOINT ["java", "-jar", "app.jar"]

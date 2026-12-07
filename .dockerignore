@@ -1,9 +1,17 @@
+# Not sent to "docker build" (smaller context, faster builds, no secrets in images)
 **/build
 **/.gradle
+**/bin
+**/out
+.git
 .idea
 **/*.iml
+.vscode
 HELP.md
 install.cmd
 docker-compose.yml
-.vscode
+docker
 docs
+config-repo
+requests.http
+.env
