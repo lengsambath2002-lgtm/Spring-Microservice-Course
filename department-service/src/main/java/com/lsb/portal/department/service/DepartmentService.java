@@ -15,7 +15,6 @@ import java.util.List;
 
 // Business logic lives here, not in the controller.
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor   // Lombok: constructor for every final field = constructor injection
 public class DepartmentService {
 

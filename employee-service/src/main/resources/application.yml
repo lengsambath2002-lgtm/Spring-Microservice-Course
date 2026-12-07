@@ -1,0 +1,15 @@
+# employee-service: only the name and WHERE to get the rest of the settings.
+# Everything else (port, datasource, eureka, zipkin, security) is in config-repo/employee-service.yml
+# and config-repo/application.yml, served by config-server (topic 11).
+#
+# Run locally:  docker compose up -d postgres keycloak zipkin rabbitmq kafka config-server discovery-server
+#               ./gradlew :employee-service:bootRun
+spring:
+  application:
+    name: employee-service          # = the file name config-server looks for, and the name in Eureka
+  config:
+    import:
+      # DB_USER / DB_PASSWORD from the repo-root .env (works from the repo root or the service folder)
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

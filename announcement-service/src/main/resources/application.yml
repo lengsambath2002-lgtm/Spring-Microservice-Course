@@ -1,0 +1,12 @@
+# announcement-service: only the name and WHERE to get the rest of the settings.
+# Everything else (port, kafka, eureka, zipkin, security) is in config-repo/announcement-service.yml
+# and config-repo/application.yml, served by config-server (topic 11).
+#
+# Run locally:  docker compose up -d postgres keycloak zipkin rabbitmq kafka config-server discovery-server
+#               ./gradlew :announcement-service:bootRun
+spring:
+  application:
+    name: announcement-service          # = the file name config-server looks for, and the name in Eureka
+  config:
+    import:
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

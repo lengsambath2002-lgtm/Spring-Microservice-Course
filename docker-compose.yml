@@ -1,82 +1,318 @@
-# Run:   docker compose up -d --build
-# Logs:  docker compose logs -f
-# Stop:  docker compose down
+# Company Portal: every container (docs/Mini-Project-Company-Portal.md §9, topic 7)
+#
+# Run:    docker compose up -d --build        (first build takes a few minutes)
+# Status: docker compose ps                   (wait until everything is "healthy")
+# Logs:   docker compose logs -f notification-service
+# Stop:   docker compose down                 (add -v to also delete the database volume)
+#
+# Startup order (depends_on + health checks):
+#   infrastructure → config-server → discovery-server → business services → api-gateway
+#
+# Published ports: the gateway (8080) is the ONLY business entry point.
+# Infrastructure ports are published so you can open the UIs and run a service from the IDE.
+
+# Settings shared by every Spring service (YAML anchor, merged with <<: *spring-env)
+x-spring-env: &spring-env
+  CONFIG_SERVER_URL: http://config-server:8888
+  EUREKA_URL: http://discovery-server:8761/eureka
+  ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+  # Keys from the internal address, issuer = the address Postman uses (see config-repo/application.yml)
+  KEYCLOAK_JWKS: http://keycloak:8080/realms/company/protocol/openid-connect/certs
+  KEYCLOAK_ISSUER: http://localhost:8180/realms/company
+  # 13 containers share Docker Desktop's memory (often only 4 GB): keep every JVM small.
+  # SerialGC uses the least memory; fine for one user. Give Docker 6-8 GB if you can.
+  JAVA_TOOL_OPTIONS: "-Xmx192m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m"
+
+x-db-env: &db-env
+  DB_HOST: postgres                    # the postgres container, not localhost
+  DB_USER: ${DB_USER}                  # app user company_portal, read from .env
+  DB_PASSWORD: ${DB_PASSWORD}
+
+x-rabbit-env: &rabbit-env
+  RABBIT_HOST: rabbitmq
+  RABBIT_USER: ${RABBIT_USER:-portal}
+  RABBIT_PASSWORD: ${RABBIT_PASSWORD:-portal}
+
+# GET /actuator/health inside the container (curl is installed by each Dockerfile)
+x-healthcheck: &spring-healthcheck
+  interval: 15s
+  timeout: 10s                         # generous: 9 JVMs share the laptop's CPU
+  retries: 12
+  start_period: 40s
 
 services:
-  spring-microservice:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: lsb23/spring-microservice:0.0.1
-    container_name: spring-microservice
-    ports:
-      - "8080:8080"
-    environment:
-      SERVER_PORT: 8080
-      # Other services are reachable by service name, e.g. http://user-service:8081
-      USER_SERVICE_URL: http://user-service:8081
-    depends_on:
-      - user-service
-    restart: on-failure
-    networks:
-      - backend
-
-  user-service:
-    build:
-      context: .                  # repo root: the Gradle wrapper lives there
-      dockerfile: user-service/Dockerfile
-    image: lsb23/user-service:0.0.1
-    container_name: user-service
-    ports:
-      - "8081:8081"
-    environment:
-      SERVER_PORT: 8081           # maps to server.port in application.properties
-    restart: on-failure
-    networks:
-      - backend
-
-  department-service:
-    build:
-      context: .                  # repo root: the Gradle wrapper lives there
-      dockerfile: department-service/Dockerfile
-    image: lsb23/department-service:0.0.1
-    container_name: department-service
-    ports:
-      - "8082:8082"
-    environment:
-      SERVER_PORT: 8082           # maps to server.port in application.yml
-      DB_HOST: postgres           # the postgres container, not localhost
-      POSTGRES_USER: ${POSTGRES_USER}          # read from .env
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy   # wait until Postgres accepts connections
-    restart: on-failure
-    networks:
-      - backend
-
-  # ---------- infrastructure ----------
+  # ======================= infrastructure =======================
   postgres:
     image: postgres:17
     container_name: postgres
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}          # read from .env
+      POSTGRES_USER: ${POSTGRES_USER}          # superuser, admin only (read from .env)
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${DB_USER}                      # init.sh creates this app user and its databases
+      DB_PASSWORD: ${DB_PASSWORD}
     ports:
-      - "5432:5432"                            # so services started with bootRun can connect
+      - "5432:5432"                            # so services started from the IDE can connect
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 10s
       retries: 5
     restart: on-failure
-    networks:
-      - backend
+    networks: [backend]
+
+  # Topic 14: message broker for leave notifications. UI: http://localhost:15672
+  rabbitmq:
+    image: rabbitmq:4.3-management
+    container_name: rabbitmq
+    hostname: rabbitmq                         # RabbitMQ stores data per host name: keep it fixed
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-portal}   # "guest" only works from localhost
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-portal}
+    ports:
+      - "5672:5672"                            # AMQP
+      - "15672:15672"                          # management UI
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped                  # comes back by itself (e.g. after an out-of-memory kill)
+    networks: [backend]
+
+  # Topic 15: event streaming for announcements (KRaft mode: no ZooKeeper)
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # Two listeners: containers use kafka:29092, programs on your machine use localhost:9092
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # One broker → every internal topic can only have 1 copy
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"     # the default is 1 GB
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      # A cheap port check. (kafka-broker-api-versions.sh starts a whole JVM every time: too heavy for a laptop.)
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped                  # comes back by itself (e.g. after an out-of-memory kill)
+    networks: [backend]
+
+  # Topics 16, 17: login server. Admin console: http://localhost:8180 (admin / KEYCLOAK_ADMIN_PASSWORD)
+  # The realm "company" (roles, clients, alice/bob/hana) is imported from docker/keycloak/ on first start.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8180       # every token says iss=http://localhost:8180/realms/company
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"  # ...but containers may still call it at http://keycloak:8080
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx512m"   # cap the heap (Docker Desktop memory is shared)
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./docker/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl: send a raw HTTP request to the management port 9000
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      retries: 15
+      start_period: 30s
+    restart: unless-stopped                  # comes back by itself (e.g. after an out-of-memory kill)
+    networks: [backend]
+
+  # Topic 12: distributed tracing UI: http://localhost:9411
+  zipkin:
+    image: openzipkin/zipkin
+    container_name: zipkin
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx128m"            # in-memory storage, small heap is enough for the course
+    ports:
+      - "9411:9411"
+    restart: unless-stopped                  # comes back by itself (e.g. after an out-of-memory kill)
+    networks: [backend]
+
+  # ======================= platform =======================
+  # Topic 11: serves config-repo/*.yml.  Try: http://localhost:8888/leave-service/default
+  config-server:
+    build:
+      context: .
+      dockerfile: config-server/Dockerfile
+    image: lsb23/config-server:0.0.1
+    container_name: config-server
+    environment:
+      CONFIG_REPO_LOCATION: file:/config-repo
+      JAVA_TOOL_OPTIONS: "-Xmx128m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m"
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./config-repo:/config-repo:ro          # edit a file, restart a service → it gets the new value
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8888/actuator/health || exit 1"]
+    networks: [backend]
+
+  # Topic 9: Eureka dashboard: http://localhost:8761
+  discovery-server:
+    build:
+      context: .
+      dockerfile: discovery-server/Dockerfile
+    image: lsb23/discovery-server:0.0.1
+    container_name: discovery-server
+    environment:
+      EUREKA_HOSTNAME: discovery-server
+      JAVA_TOOL_OPTIONS: "-Xmx128m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m"
+    ports:
+      - "8761:8761"
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8761/actuator/health || exit 1"]
+    networks: [backend]
+
+  # ======================= business (no published ports: use the gateway) =======================
+  employee-service:
+    build:
+      context: .                  # repo root: the Gradle wrapper lives there
+      dockerfile: employee-service/Dockerfile
+    image: lsb23/employee-service:0.0.1
+    container_name: employee-service
+    environment:
+      <<: [*spring-env, *db-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  department-service:
+    build:
+      context: .
+      dockerfile: department-service/Dockerfile
+    image: lsb23/department-service:0.0.1
+    container_name: department-service
+    environment:
+      <<: [*spring-env, *db-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8082/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  leave-service:
+    build:
+      context: .
+      dockerfile: leave-service/Dockerfile
+    image: lsb23/leave-service:0.0.1
+    container_name: leave-service
+    environment:
+      <<: [*spring-env, *db-env, *rabbit-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    image: lsb23/notification-service:0.0.1
+    container_name: notification-service
+    environment:
+      <<: [*spring-env, *rabbit-env]
+      KAFKA_BOOTSTRAP: kafka:29092
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8084/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  announcement-service:
+    build:
+      context: .
+      dockerfile: announcement-service/Dockerfile
+    image: lsb23/announcement-service:0.0.1
+    container_name: announcement-service
+    environment:
+      <<: *spring-env
+      KAFKA_BOOTSTRAP: kafka:29092
+    depends_on:
+      kafka: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8085/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  # ======================= edge =======================
+  # Topic 10: the ONLY door for clients: http://localhost:8080/api/...
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    image: lsb23/api-gateway:0.0.1
+    container_name: api-gateway
+    environment:
+      <<: *spring-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+      keycloak: { condition: service_started }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
 
 volumes:
   pg-data:
+  rabbit-data:
+  kafka-data:
 
 networks:
   backend:

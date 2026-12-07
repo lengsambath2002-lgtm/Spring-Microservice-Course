@@ -48,80 +48,161 @@ Read the notes in this order: each step builds on the previous ones.
 |---|---|---|---|
 | 18 | 🏢 Company Portal | [docs/Mini-Project-Company-Portal.md](docs/Mini-Project-Company-Portal.md) | Every topic above in one system: employees, departments, leave requests, notifications, announcements |
 
+## Company Portal (mini project, topic 18)
+
+The whole learning path in one running system. Design: [docs/Mini-Project-Company-Portal.md](docs/Mini-Project-Company-Portal.md) · Walkthrough by slide + interview Q&A: [docs/Company-Portal-Walkthrough.md](docs/Company-Portal-Walkthrough.md).
+
+```
+                                   ┌────────────────────┐
+                    login (OIDC)   │     Keycloak       │  realm "company"
+   Browser / Postman ─────────────►│  :8180             │  alice · bob · hana
+         │                         └─────────┬──────────┘
+         │ Bearer JWT                        │ JWKS (verify tokens)
+         ▼                                   ▼
+ ┌───────────────────┐   lb://…   ┌────────────────────┐        ┌──────────────────────┐
+ │   api-gateway     │──────────► │ employee-service   │◄─Feign─│   leave-service      │
+ │   :8080           │            │ :8081  employee_db │        │   :8083  leave_db    │
+ │ routes, JWT check │──────────► ├────────────────────┤        │ circuit breaker      │
+ └───────┬───────────┘            │ department-service │        └─────────┬────────────┘
+         │                        │ :8082  department_db│                 │ LeaveRequested / LeaveDecided
+         │                        └────────────────────┘                  ▼
+         │                        ┌────────────────────┐         ┌──────────────────┐
+         └──────────────────────► │ announcement-svc   │         │    RabbitMQ      │ portal.exchange → notification.leave (+ DLQ)
+                                  │ :8085              │         └────────┬─────────┘
+                                  └─────────┬──────────┘                  ▼
+                                            │ AnnouncementPublished ┌──────────────────────┐
+                                            ▼                       │ notification-service │
+                                     Kafka "company.announcements" ─►│ :8084                │
+                                                                    └──────────────────────┘
+ Platform: config-server :8888 (config-repo/) · discovery-server (Eureka) :8761 · zipkin :9411 · postgres :5432
+```
+
+### Where each topic lives in the code
+
+| # | Topic | Where to look |
+|---|---|---|
+| 1 | Microservices | One folder per service, one database per service (`docker/postgres/init.sh`) |
+| 2 | Gradle | `settings.gradle` (multi-project), `*/build.gradle`, `gradle.properties` (versions) |
+| 3, 4 | JPA / Spring Data JPA | `*/entity/`, `*/repository/` (derived queries, `@Query` overlap check, `Specification` filters, paging) |
+| 5 | Testing | `*/src/test/` — `@DataJpaTest`, `@WebMvcTest` + `jwt()`, Mockito, `EmployeeLookupTest` (real circuit breaker) |
+| 6, 7 | Docker / Compose | `*/Dockerfile` (multi-stage), `docker-compose.yml` (health checks, startup order) |
+| 8 | Feign | `leave-service/.../client/EmployeeClient.java`, `config/FeignConfig.java` (token relay) |
+| 9 | Service discovery | `discovery-server/`, `lb://` routes, Feign `name = "employee-service"` |
+| 10 | API Gateway | `api-gateway/`, routes in `config-repo/api-gateway.yml` |
+| 11 | Config server | `config-server/`, `config-repo/*.yml`, each service's `application.yml` (`configserver:` import) |
+| 12 | Circuit breaker + tracing | `leave-service/.../service/EmployeeLookup.java`, `config-repo/leave-service.yml`, Zipkin settings in `config-repo/application.yml` |
+| 13, 14 | Messaging + RabbitMQ | `leave-service/.../messaging/LeaveEventPublisher.java`, `notification-service/.../config/RabbitConfig.java` (queue, binding `leave.*`, DLQ) |
+| 15 | Kafka | `announcement-service/.../messaging/AnnouncementPublisher.java`, `notification-service/.../messaging/AnnouncementListener.java` |
+| 16, 17 | OAuth2 + Keycloak | `docker/keycloak/company-realm.json`, `*/config/SecurityConfig.java`, `KeycloakRoleConverter.java`, `@PreAuthorize` |
+
+### Run it
+
+1. `cp .env.example .env` and set the passwords.
+2. Give Docker Desktop **6–8 GB of memory** if you can (Settings → Resources). The stack also runs in 4 GB: every JVM is capped in `docker-compose.yml`.
+3. Start everything (the first build takes a few minutes):
+
+```bash
+docker compose up -d --build
+docker compose ps          # wait until all 13 containers are "healthy"
+```
+
+| UI | URL | Login |
+|---|---|---|
+| API (gateway) | http://localhost:8080/api/... | Bearer token |
+| Eureka | http://localhost:8761 | |
+| Config server | http://localhost:8888/leave-service/default | |
+| RabbitMQ | http://localhost:15672 | `RABBIT_USER` / `RABBIT_PASSWORD` (default portal / portal) |
+| Zipkin | http://localhost:9411 | |
+| Keycloak | http://localhost:8180 | admin / `KEYCLOAK_ADMIN_PASSWORD` (default admin) |
+
+Test users (password = user name): **alice** (EMPLOYEE, reports to Bob) · **bob** (EMPLOYEE + MANAGER) · **hana** (EMPLOYEE + HR_ADMIN).
+
+### Test the whole flow
+
+Use [requests.http](requests.http) (VS Code REST Client / IntelliJ HTTP client), or curl:
+
+```bash
+token() { curl -s http://localhost:8180/realms/company/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=portal-dev -d username=$1 -d password=$1 | jq -r .access_token; }
+ALICE=$(token alice); BOB=$(token bob); HANA=$(token hana)
+
+curl -s localhost:8080/api/employees/me -H "Authorization: Bearer $ALICE"                  # Alice
+curl -s -X POST localhost:8080/api/leaves -H "Authorization: Bearer $ALICE" -H 'Content-Type: application/json' \
+  -d '{"type":"VACATION","startDate":"2027-01-10","endDate":"2027-01-14","reason":"Family trip"}'   # 201
+curl -s localhost:8080/api/leaves/team -H "Authorization: Bearer $BOB"                     # Bob sees it
+curl -s -X PUT localhost:8080/api/leaves/1/approve -H "Authorization: Bearer $BOB"          # 200 (Alice → 403)
+curl -s -X POST localhost:8080/api/announcements -H "Authorization: Bearer $HANA" -H 'Content-Type: application/json' \
+  -d '{"title":"Office closed","body":"Closed on Friday","audience":"ALL"}'                 # 202
+docker compose logs notification-service | grep -E "🔔|📢"
+```
+
+**Failure drills**
+
+| Drill | Expected |
+|---|---|
+| No token | `401` from the gateway |
+| Alice calls `/approve`, Alice creates a department | `403` |
+| Same dates twice / `endDate` before `startDate` | `409` / `400` (ProblemDetail JSON) |
+| `docker compose stop employee-service`, then request leave a few times | still `201` (fallback, saved as PENDING); `docker exec leave-service curl -s localhost:8083/actuator/health` shows the circuit **OPEN**. After `docker compose start employee-service`, Alice opening `/api/leaves/me` fills in the manager, and Bob sees the requests |
+| `docker compose stop notification-service`, approve a leave, start it again | the message waited in RabbitMQ and is processed |
+| Publish a non-JSON message to `portal.exchange` with key `leave.requested` (RabbitMQ UI) | retried 3×, then in `notification.leave.dlq` |
+| Zipkin → service `api-gateway` → a `/api/leaves` request | one trace: gateway → leave-service → employee-service → notification-service |
+
+### Run one service from the IDE
+
+Start the infrastructure in Docker and stop the container of the service you want to run yourself:
+
+```bash
+docker compose up -d
+docker compose stop leave-service
+./gradlew :leave-service:bootRun       # reads .env, config from localhost:8888, registers in Eureka
+```
+
+### Build and test without Docker
+
+```bash
+./gradlew build                        # compiles and tests every service (H2 + mocks, nothing else needed)
+./gradlew :leave-service:test          # one service
+```
+
 ## Project Structure
 
 ```
-spring microservice/
+spring-microservice/
 ├── README.md
-├── docs/
-│   ├── Microservices.md            ← 1
-│   ├── Gradle.md                   ← 2
-│   ├── JPA-Hibernate.md            ← 3
-│   ├── Spring-Data-JPA.md          ← 4
-│   ├── Spring-Boot-Testing.md      ← 5
-│   ├── Docker.md                   ← 6
-│   ├── Docker-Compose.md           ← 7
-│   ├── FeignClient.md              ← 8
-│   ├── Service-Discovery.md        ← 9
-│   ├── API-Gateway.md              ← 10
-│   ├── Spring-Cloud-Config.md      ← 11
-│   ├── Circuit-Breaker-Tracing.md  ← 12
-│   ├── Message-Broker.md           ← 13
-│   ├── RabbitMQ.md                 ← 14
-│   ├── Kafka.md                    ← 15
-│   ├── OAuth2.md                   ← 16
-│   ├── Keycloak.md                 ← 17
-│   └── Mini-Project-Company-Portal.md ← 18
-├── docker-compose.yml
-├── Dockerfile                      ← spring-microservice image
-├── build.gradle
-├── settings.gradle
-├── src/main/java/com/lsb/spring_microservice/
-│   ├── SpringMicroserviceApplication.java
-│   └── HomeController.java
-└── user-service/                   ← mini project seed (becomes employee-service)
-    ├── Dockerfile                  ← user-service image
-    ├── build.gradle
-    └── src/main/java/com/lsb/user_servicce/
-        ├── UserServiceApplication.java
-        └── UserController.java
+├── docs/                          ← course notes 1–18
+├── docker-compose.yml             ← all 13 containers
+├── .env.example                   ← copy to .env
+├── requests.http                  ← sample requests with tokens
+├── docker/
+│   ├── postgres/init.sh           ← app user + employee_db, department_db, leave_db
+│   └── keycloak/company-realm.json← realm, roles, clients, alice/bob/hana
+├── config-repo/                   ← served by config-server
+├── settings.gradle                ← includes every service
+├── config-server/        :8888
+├── discovery-server/     :8761
+├── api-gateway/          :8080
+├── employee-service/     :8081
+├── department-service/   :8082
+├── leave-service/        :8083
+├── notification-service/ :8084
+├── announcement-service/ :8085
+├── user-service/                  ← course warm-up (became employee-service)
+└── src/                           ← course warm-up app (spring-microservice)
 ```
-
-## Services
-
-| Service | Image | Port |
-|---|---|---|
-| spring-microservice | `lsb23/spring-microservice:0.0.1` | 8080 |
-| user-service | `lsb23/user-service:0.0.1` | 8081 |
-
-> **user-service is part of the mini project.** It is the first version of the Company Portal's **employee-service** (same port 8081). See [Starting point in this repo](docs/Mini-Project-Company-Portal.md#mini-project-company-portal) for how it grows, milestone by milestone.
 
 ## Tech Stack
-- Java 17
-- Spring Boot 4.2.0
-- Gradle (wrapper)
+- Java 25 · Spring Boot 4.2.0 · Spring Cloud 2026.0.0 · Gradle wrapper (multi-project)
+- PostgreSQL 17 · RabbitMQ 4.3 · Kafka 4.4 (KRaft) · Keycloak 26.8 · Zipkin
+- Resilience4j 2.4 · OpenFeign · springdoc-openapi · Lombok
 - Docker / Docker Compose
 
-## Run
+## Warm-up apps (before the mini project)
 
-```powershell
-docker compose up -d --build
-docker compose ps
-docker compose down
+`spring-microservice` (root `src/`) and `user-service` are the first course exercises. They are no longer in
+`docker-compose.yml` (the gateway now owns port 8080). Run them with Gradle:
+
+```bash
+./gradlew :user-service:bootRun        # port 8081 (stop employee-service first)
+./gradlew bootRun                      # port 8080 (stop api-gateway first)
 ```
-
-Without Docker:
-```powershell
-.\gradlew :user-service:bootRun                                     # port 8081
-.\gradlew bootRun                                                  # port 8080
-```
-
-## Endpoints
-
-| URL | Description |
-|---|---|
-| http://localhost:8080/ | spring-microservice status |
-| http://localhost:8080/users | Users fetched from user-service |
-| http://localhost:8081/ | user-service status |
-| http://localhost:8081/users | All users |
-| http://localhost:8081/users/{id} | One user |

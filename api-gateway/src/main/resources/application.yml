@@ -1,0 +1,8 @@
+# api-gateway: only the name and WHERE to get the rest of the settings.
+# Routes are in config-repo/api-gateway.yml (topic 10 + 11).
+spring:
+  application:
+    name: api-gateway
+  config:
+    import:
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

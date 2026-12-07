@@ -1,0 +1,23 @@
+# config-server (topic 11): serves the files in config-repo/ to every service.
+# Try it:  http://localhost:8888/employee-service/default
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native               # "native" = read files from a folder (no Git repo needed for the course)
+  cloud:
+    config:
+      server:
+        native:
+          # Local run (./gradlew :config-server:bootRun from the repo root): ./config-repo
+          # Docker: the folder is mounted at /config-repo (see docker-compose.yml)
+          search-locations: ${CONFIG_REPO_LOCATION:file:./config-repo}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

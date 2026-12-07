@@ -1,0 +1,80 @@
+# api-gateway (topic 10): the ONLY entry point for clients. http://localhost:8080
+server:
+  port: 8080
+
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # lb://<name> = ask Eureka for the instances of <name> and load-balance between them
+          routes:
+            - id: employee-service
+              uri: lb://employee-service
+              predicates:
+                - Path=/api/employees/**
+            - id: department-service
+              uri: lb://department-service
+              predicates:
+                - Path=/api/departments/**
+            - id: leave-service
+              uri: lb://leave-service
+              predicates:
+                - Path=/api/leaves/**
+            - id: announcement-service
+              uri: lb://announcement-service
+              predicates:
+                - Path=/api/announcements/**
+            # Swagger: /employee-service/v3/api-docs → employee-service's /v3/api-docs
+            - id: employee-service-docs
+              uri: lb://employee-service
+              predicates:
+                - Path=/employee-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /department-service/v3/api-docs → department-service's /v3/api-docs
+            - id: department-service-docs
+              uri: lb://department-service
+              predicates:
+                - Path=/department-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /leave-service/v3/api-docs → leave-service's /v3/api-docs
+            - id: leave-service-docs
+              uri: lb://leave-service
+              predicates:
+                - Path=/leave-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /announcement-service/v3/api-docs → announcement-service's /v3/api-docs
+            - id: announcement-service-docs
+              uri: lb://announcement-service
+              predicates:
+                - Path=/announcement-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+          # Remove duplicate CORS headers when both gateway and service add them
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+
+# One Swagger UI for every service: http://localhost:8080/swagger-ui.html (pick the service top right)
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    urls-primary-name: employee-service
+    urls:
+      - name: employee-service
+        url: /employee-service/v3/api-docs
+      - name: department-service
+        url: /department-service/v3/api-docs
+      - name: leave-service
+        url: /leave-service/v3/api-docs
+      - name: announcement-service
+        url: /announcement-service/v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway       # /actuator/gateway/routes lists the routes

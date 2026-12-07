@@ -1,0 +1,18 @@
+# Tests run alone: no config-server, no Eureka, no Zipkin, no Keycloak.
+# (This file replaces src/main/resources/application.yml on the test classpath.)
+spring:
+  application:
+    name: announcement-service
+  cloud:
+    config:
+      enabled: false
+  jpa:
+    open-in-view: false
+eureka:
+  client:
+    enabled: false
+management:
+  tracing:
+    export:
+      zipkin:
+        enabled: false
