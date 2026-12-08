@@ -5,6 +5,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
+import java.util.List;
 import java.util.Optional;
 
 // Spring Data writes the SQL from the method names (topic 4).
@@ -18,6 +19,20 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     boolean existsByEmailAndIdNot(String email, Long id);
 
     boolean existsByManagerId(Long managerId);                 // can't delete someone who still manages people
+
+    List<Employee> findByManagerId(Long managerId);            // direct reports (GET /api/employees/me/team)
+
+    static Specification<Employee> isActive(Boolean active) {
+        return (root, query, cb) -> {
+            if (active == null) {
+                return null;
+            }
+            // rows created before the "active" column existed have null = active
+            return active
+                    ? cb.or(cb.isNull(root.get("active")), cb.isTrue(root.get("active")))
+                    : cb.isFalse(root.get("active"));
+        };
+    }
 
     // ---- filters for the directory, combined only when the parameter is given ----
 

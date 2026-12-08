@@ -17,3 +17,7 @@ include 'department-service'     // :8082
 include 'leave-service'          // :8083  Feign + Resilience4j + RabbitMQ
 include 'notification-service'   // :8084  RabbitMQ + Kafka consumer
 include 'announcement-service'   // :8085  Kafka producer
+include 'attendance-service'     // :8086  check-in/out, schedules, devices (bizweb port)
+include 'overtime-service'       // :8087  overtime requests, limits, approvals (bizweb port)
+include 'approval-service'       // :8088  approval lines + approval workflow for every request type
+include 'payroll-service'        // :8089  overtime pay from salaries, month working days (bizweb port)

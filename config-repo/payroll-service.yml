@@ -1,0 +1,75 @@
+# payroll-service (bizweb port, phase 5): overtime pay from the monthly salaries + month working days.
+# The pay rules (multipliers, paid-hour caps, meal fees, special holidays, default working days) are NOT here:
+# they are data HR edits through /api/payroll/policy and /api/payroll/working-days.
+# Salaries are never stored (bizweb HR policy): they only live for one calculation.
+server:
+  port: 8089
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/payroll_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  servlet:
+    multipart:
+      max-file-size: 5MB          # the salary file (.xlsx / .csv)
+      max-request-size: 6MB
+
+  # ---- Feign (topic 8): employees, approved overtime, holidays ----
+  cloud:
+    openfeign:
+      client:
+        config:
+          employee-service:
+            connect-timeout: 2000
+            read-timeout: 5000
+          overtime-service:
+            connect-timeout: 2000
+            read-timeout: 8000
+          leave-service:
+            connect-timeout: 2000
+            read-timeout: 5000
+
+# ---- Resilience4j (topic 12): one circuit breaker per remote service ----
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException     # a 4xx is an answer, not an outage
+    instances:
+      employee-service:
+        base-config: default
+      overtime-service:
+        base-config: default
+      leave-service:
+        base-config: default
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+    instances:
+      employee-service:
+        base-config: default
+      overtime-service:
+        base-config: default
+      leave-service:
+        base-config: default
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true

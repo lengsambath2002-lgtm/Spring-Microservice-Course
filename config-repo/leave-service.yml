@@ -16,6 +16,16 @@ spring:
     password: ${RABBIT_PASSWORD:guest}
     template:
       observation-enabled: true      # the trace id travels inside the message headers
+    # consumes approval.leave (approval-service) on queue leave.approvals
+    listener:
+      simple:
+        observation-enabled: true
+        default-requeue-rejected: false     # still failing after the retries -> leave.approvals.dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
 
   # ---- Feign (topic 8): timeouts for calls to employee-service ----
   cloud:
@@ -25,6 +35,9 @@ spring:
           employee-service:
             connect-timeout: 2000
             read-timeout: 3000
+          approval-service:                 # approval-service calls us back (approval-check) before answering
+            connect-timeout: 2000
+            read-timeout: 8000
 
 # ---- Resilience4j (topic 12): protect the Feign call to employee-service ----
 resilience4j:
@@ -42,8 +55,25 @@ resilience4j:
         ignore-exceptions:
           - feign.FeignException$NotFound        # 404 is a valid answer, not a failure
           - feign.FeignException$Forbidden
+      approval-service:                          # only create() is protected; decisions are not retried
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:                       # a 4xx is approval-service's answer, not a failure
+          - feign.FeignException$FeignClientException
   retry:
     instances:
+      approval-service:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
       employee-service:
         max-attempts: 3
         wait-duration: 300ms

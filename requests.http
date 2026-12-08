@@ -72,26 +72,52 @@ Content-Type: application/json
 
 ### ---------- 4. Leave (Feign + circuit breaker + RabbitMQ) ----------
 
-### Alice requests leave → 201, notification to Bob
+### Leave types you can request (HR can change them, see section 4b)
+GET {{gateway}}/api/leaves/types
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### My balance: entitled / used / pending / remaining per type
+GET {{gateway}}/api/leaves/balances/me?year=2027
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Alice requests leave Mon 11 → Fri 15 Jan (5 working days) → 201, notification to her level-1 approver
 # @name leave
 POST {{gateway}}/api/leaves
 Authorization: Bearer {{alice.response.body.access_token}}
 Content-Type: application/json
 
-{"type":"VACATION","startDate":"2027-01-10","endDate":"2027-01-14","reason":"Family trip"}
+{"type":"ANNUAL_LEAVE","startDate":"2027-01-11","endDate":"2027-01-15","reason":"Family trip"}
 
 ### Same dates again → 409
 POST {{gateway}}/api/leaves
 Authorization: Bearer {{alice.response.body.access_token}}
 Content-Type: application/json
 
-{"type":"SICK","startDate":"2027-01-12","endDate":"2027-01-13"}
+{"type":"ANNUAL_LEAVE","startDate":"2027-01-12","endDate":"2027-01-13"}
+
+### Half day: Monday 18 Jan, afternoon only → 0.5 day
+POST {{gateway}}/api/leaves
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"type":"ANNUAL_LEAVE","startDate":"2027-01-18","startShift":"AFTERNOON","endDate":"2027-01-18","endShift":"AFTERNOON"}
+
+### Sick leave shorter than 3 days → 400 (the type's minimum)
+POST {{gateway}}/api/leaves
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"type":"SICK_LEAVE","startDate":"2027-02-01","endDate":"2027-02-01"}
 
 ### My requests
 GET {{gateway}}/api/leaves/me
 Authorization: Bearer {{alice.response.body.access_token}}
 
-### Bob: pending requests of his team
+### Audit trail of the request
+GET {{gateway}}/api/leaves/{{leave.response.body.id}}/history
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Bob: requests waiting for HIS decision (his level in the approval line)
 GET {{gateway}}/api/leaves/team
 Authorization: Bearer {{bob.response.body.access_token}}
 
@@ -111,6 +137,362 @@ Authorization: Bearer {{bob.response.body.access_token}}
 PUT {{gateway}}/api/leaves/{{leave.response.body.id}}/cancel
 Authorization: Bearer {{alice.response.body.access_token}}
 
+### Hana (HR): requests every manager approved that now wait for HR (e.g. sick leave)
+GET {{gateway}}/api/leaves/hr/pending
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Hana (HR): all requests in a window
+GET {{gateway}}/api/leaves?from=2027-01-01&to=2027-12-31&status=APPROVED
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### ---------- 4b. Leave rules (read: everyone, change: HR_ADMIN) ----------
+
+### Company policy: weekend days, seniority bonus, proration for new hires
+GET {{gateway}}/api/leaves/policy
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana changes the policy (e.g. +2 days after 5 years)
+PUT {{gateway}}/api/leaves/policy
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"weekendDays":["SATURDAY","SUNDAY"],"partTimeAnnualDays":12,
+ "seniorityBonuses":[{"minYears":3,"bonusDays":1},{"minYears":5,"bonusDays":2}],
+ "prorationTiers":[{"minWorkingDays":16,"days":1},{"minWorkingDays":21,"days":1.5}],
+ "allowPastRequests":false}
+
+### Hana creates (or changes) a leave type
+PUT {{gateway}}/api/leaves/types/STUDY_LEAVE
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Study Leave","description":"Exams and courses","defaultDays":3,"maxDaysPerRequest":2,
+ "approvalLevels":1,"requiresHrApproval":false,"deductsBalance":true,"annualLeaveRules":false}
+
+### Hana adds a holiday (not counted as a leave day)
+POST {{gateway}}/api/leaves/holidays
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"date":"2027-04-14","name":"Khmer New Year"}
+
+### Holidays of a year
+GET {{gateway}}/api/leaves/holidays?year=2027
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana stores every employee's calculated balance for 2027 (keeps values she set by hand)
+POST {{gateway}}/api/leaves/balances/initialize?year=2027
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Hana sets one entitlement by hand (employee 3, 2027, annual leave = 25 days)
+PUT {{gateway}}/api/leaves/balances/3/2027/ANNUAL_LEAVE
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"entitledDays":25}
+
+### ---------- 4c. Approvals: approval-service (lines per request type + the workflow of leave, overtime...) ----------
+### Rules are data: read everyone, change HR_ADMIN. leave-/overtime-service keep their own approve/reject URLs
+### (passed on to approval-service); approval-service asks them (/approval-check) before the final approval.
+
+### Alice's approval line for leave (nothing assigned → her manager chain, up to maxLevels)
+GET {{gateway}}/api/approvals/lines/me?type=LEAVE
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana assigns employee 3 (Alice) a line for ALL types: level 1 = Bob (2), level 2 = Hana (1)
+PUT {{gateway}}/api/approvals/lines/3
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"approvers":[{"level":1,"approverId":2},{"level":2,"approverId":1}]}
+
+### ...and a different line for OVERTIME only (wins over the ALL line); [] removes it
+PUT {{gateway}}/api/approvals/lines/3?type=OVERTIME
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"approvers":[{"level":1,"approverId":1}]}
+
+### Same line for several employees at once (requestType null = ALL)
+PUT {{gateway}}/api/approvals/lines
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"employeeIds":[3,4],"requestType":"LEAVE","approvers":[{"level":1,"approverId":2}]}
+
+### Bob: people he manages or approves for
+GET {{gateway}}/api/approvals/team
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Bob: everything waiting for HIS decision, all request types
+GET {{gateway}}/api/approvals/inbox
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Bob approves one from the inbox (the leave / overtime is updated through RabbitMQ)
+PUT {{gateway}}/api/approvals/1/approve
+Authorization: Bearer {{bob.response.body.access_token}}
+Content-Type: application/json
+
+{"note":"ok"}
+
+### HR queue (?all=true: every pending approval)
+GET {{gateway}}/api/approvals/hr/pending
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Alice: the approvals of her own requests
+GET {{gateway}}/api/approvals/me
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Settings (maxLevels of the manager chain, can HR decide at any stage) and request types
+GET {{gateway}}/api/approvals/settings
+Authorization: Bearer {{alice.response.body.access_token}}
+
+###
+PUT {{gateway}}/api/approvals/settings
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"maxLevels":3,"hrCanDecideAnyStage":true}
+
+###
+GET {{gateway}}/api/approvals/types
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana adds a request type for a future service (or changes one: name, on/off, owner, check path)
+PUT {{gateway}}/api/approvals/types/BUSINESS_TRIP
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Business trip","active":false,"serviceName":"trip-service","checkPath":"/api/trips/{id}/approval-check"}
+
+### Hana deactivates a leaver (kept for history, skipped in approval lines); /activate undoes it
+PUT {{gateway}}/api/employees/4/deactivate
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### ---------- 4d. Attendance (check-in/out; rules: read everyone, change HR_ADMIN) ----------
+
+### Hana adds an office: scans must be within 100 m (+40 m for iPhones, see the policy)
+POST {{gateway}}/api/attendance/locations
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Head office","latitude":11.5564,"longitude":104.9282,"radiusMeters":100}
+
+### Alice registers her phone (her first one is approved at once)
+POST {{gateway}}/api/attendance/devices
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"deviceId":"alice-phone","osType":"android","model":"Pixel 9"}
+
+### Alice checks in about 50 m from the office (500 m away → 400)
+POST {{gateway}}/api/attendance/check-in
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"latitude":11.55685,"longitude":104.9282,"os":"android","deviceId":"alice-phone"}
+
+### Alice checks out
+POST {{gateway}}/api/attendance/check-out
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"latitude":11.55685,"longitude":104.9282,"os":"android","deviceId":"alice-phone"}
+
+### My days this month: late / early / missed / on leave / holiday, with totals
+GET {{gateway}}/api/attendance/me
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### The rules (grace minutes, check-out cut-off, device + location checks...)
+GET {{gateway}}/api/attendance/policy
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana changes them (e.g. 10 minutes grace, check-out counts from 12:00)
+PUT {{gateway}}/api/attendance/policy
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"timeZone":"Asia/Phnom_Penh","lateGraceMinutes":10,"checkOutCountsFrom":"12:00:00",
+ "minFullTimeHours":8,"minPartTimeHours":4,"requireRegisteredDevice":true,"autoApproveFirstDevice":true,
+ "allowMultipleDevices":false,"requireLocation":true,"iosExtraMeters":40,"otherExtraMeters":0}
+
+### Hana sets an office QR scan key (stored hashed; "" turns it off)
+PUT {{gateway}}/api/attendance/policy/scan-key
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"scanKey":"QR-2027"}
+
+### Work schedules; Hana adds one (full time needs ≥ 8 h, per the policy)
+POST {{gateway}}/api/attendance/schedules
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Late shift 09:00-18:00","workType":"FULL_TIME","startTime":"09:00","endTime":"18:00"}
+
+### Hana gives employee 3 a schedule / location exemption / several devices (empty body = defaults)
+PUT {{gateway}}/api/attendance/employees/3/settings
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"scheduleId":null,"allowMultipleDevices":null,"exemptFromLocation":false}
+
+### Devices waiting for HR; approve with PUT /devices/{id}/approve (or /reject)
+GET {{gateway}}/api/attendance/devices?status=PENDING
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Hana corrects a day (forgotten scan): her times win over the device scans
+PUT {{gateway}}/api/attendance/employees/3/days/2027-01-20
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"checkIn":"08:00","checkOut":"17:00","note":"Phone battery was empty"}
+
+### Hana excuses days (business trip...)
+POST {{gateway}}/api/attendance/exceptions
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"employeeId":3,"startDate":"2027-01-25","endDate":"2027-01-27","reason":"Business trip"}
+
+### Company report: totals per employee
+GET {{gateway}}/api/attendance/report?from=2027-01-01&to=2027-01-31
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### ---------- 4e. Overtime (rules: read everyone, change HR_ADMIN) ----------
+
+### Categories: monthly limit and max hours per day type (seeded SW 40 h, NON_SW 12 h)
+GET {{gateway}}/api/overtime/categories
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Alice asks for weekday overtime after her schedule ends (> 2 h needs a justification)
+# @name overtime
+POST {{gateway}}/api/overtime
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+
+{"date":"2027-01-12","startTime":"17:30","endTime":"20:00","reason":"Release","justification":"Go-live night"}
+
+### My month: limit, approved, pending, remaining hours
+GET {{gateway}}/api/overtime/limits/me?year=2027&month=1
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Bob: requests waiting for his decision; approve with PUT /{id}/approve (or /reject)
+GET {{gateway}}/api/overtime/team
+Authorization: Bearer {{bob.response.body.access_token}}
+
+###
+PUT {{gateway}}/api/overtime/{{overtime.response.body.id}}/approve
+Authorization: Bearer {{bob.response.body.access_token}}
+Content-Type: application/json
+
+{"note":"OK"}
+
+### Hana changes the hours of a request (kept in its history)
+PUT {{gateway}}/api/overtime/{{overtime.response.body.id}}/times
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"startTime":"17:30","endTime":"19:00","note":"Left at 19:00"}
+
+### Hana creates / changes a category
+PUT {{gateway}}/api/overtime/categories/DESIGN
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Designers","monthlyLimitHours":20,"maxWeekdayHours":3,"justificationAfterWeekdayHours":2,
+ "maxWeekendHours":6,"maxHolidayHours":6}
+
+### Hana puts employee 3 in a category (null = the default category)
+PUT {{gateway}}/api/overtime/employees/3/category
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"categoryCode":"DESIGN"}
+
+### Hana gives employee 3 a different limit for January 2027 (DELETE = back to the category)
+PUT {{gateway}}/api/overtime/limits/3/2027/1
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"limitHours":50}
+
+### Hana changes the policy (approval levels, HR step, past/future window...)
+PUT {{gateway}}/api/overtime/policy
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"timeZone":"Asia/Phnom_Penh","minMinutes":60,"maxDaysInPast":30,"maxDaysInFuture":60,"oneRequestPerDay":true,
+ "weekdayMustStartAfterWorkEnd":true,"approvalLevels":2,"requiresHrApproval":false,"countPendingInLimit":true,
+ "defaultCategoryCode":"SW"}
+
+### Every employee's month (HR)
+GET {{gateway}}/api/overtime/limits?year=2027&month=1
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### ---------- 4f. Payroll: overtime pay from salaries (HR_ADMIN only; salaries are never stored) ----------
+
+### The pay rules (bizweb defaults: x1.5 weekday / x2 weekend & holiday, 2 h paid on weekdays (3 h justified),
+### meal $2, $5 on Khmer New Year / Pchum Ben / Water Festival, 22 working days, periods up to 62 days)
+GET {{gateway}}/api/payroll/policy
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Change them (every number is data)
+PUT {{gateway}}/api/payroll/policy
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"currency":"USD","defaultWorkingDays":22,"maxPeriodDays":62,"hoursPerDay":8,"weekdayMultiplier":1.5,
+ "weekendMultiplier":2.0,"holidayMultiplier":2.0,"weekdayPaidHoursCap":2,"justifiedWeekdayPaidHoursCap":3,
+ "weekdayMealFee":2,"weekdayMealMinHours":1,"weekendMealFee":2,"weekendMealMinHours":5,"specialHolidayMealFee":5,
+ "specialHolidayKeywords":["khmer new year","pchum ben","water festival"]}
+
+### Working days of each month of a year (configured=false: the default)
+GET {{gateway}}/api/payroll/working-days?year=2027
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### One month / several months / back to the default
+PUT {{gateway}}/api/payroll/working-days/2027/4
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"workingDays":21}
+
+###
+PUT {{gateway}}/api/payroll/working-days
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"year":2027,"months":[{"month":1,"workingDays":21},{"month":2,"workingDays":19}]}
+
+###
+DELETE {{gateway}}/api/payroll/working-days/2027/4
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Overtime pay of 16 Mar → 15 Apr from salaries (employee = id or e-mail); working days of the month of "to"
+POST {{gateway}}/api/payroll/overtime-pay
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"from":"2027-03-16","to":"2027-04-15","salaries":[{"employee":"3","salary":"$880"},{"employee":"bob@lsb.com","salary":"1,000"}]}
+
+### Excel template (EmployeeId, Full Name, Salary); upload it filled with /upload (JSON) or /export (Excel)
+GET {{gateway}}/api/payroll/overtime-pay/template
+Authorization: Bearer {{hana.response.body.access_token}}
+
+###
+POST {{gateway}}/api/payroll/overtime-pay/upload?from=2027-03-16&to=2027-04-15
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: multipart/form-data; boundary=salary
+
+--salary
+Content-Disposition: form-data; name="file"; filename="salaries.csv"
+Content-Type: text/csv
+
+EmployeeId,Full Name,Salary
+3,Alice,"$880"
+--salary--
+
 ### ---------- 5. Announcements (Kafka) ----------
 
 ### Hana publishes → 202 Accepted
@@ -123,6 +505,39 @@ Content-Type: application/json
 ### Recent announcements
 GET {{gateway}}/api/announcements
 Authorization: Bearer {{alice.response.body.access_token}}
+
+### ---------- 5b. Notifications (Phase 6): inbox, e-mail (Mailpit :8025), web push ----------
+
+### Bob's inbox (approvals waiting for him, announcements)
+GET {{gateway}}/api/notifications/me?size=10
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Bob's unread count (the bell)
+GET {{gateway}}/api/notifications/me/unread-count
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### Bob marks everything read
+PUT {{gateway}}/api/notifications/me/read-all
+Authorization: Bearer {{bob.response.body.access_token}}
+
+### The key a browser subscribes with (PushManager.subscribe)
+GET {{gateway}}/api/notifications/push/public-key
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### Hana (HR): e-mail / push switches, app URL, push services allowed, how long to keep
+GET {{gateway}}/api/notifications/settings
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Hana (HR): what each event says (templates with {employee}, {type}, {summary}...)
+GET {{gateway}}/api/notifications/types
+Authorization: Bearer {{hana.response.body.access_token}}
+
+### Hana turns e-mail off for decided requests (in-app and push still go out)
+PUT {{gateway}}/api/notifications/types/APPROVAL_DECIDED
+Authorization: Bearer {{hana.response.body.access_token}}
+Content-Type: application/json
+
+{"name":"Request decided","active":true,"email":false,"push":true,"titleTemplate":"Your {type} request was {decision}","bodyTemplate":"{summary}. {note}","link":"/approvals"}
 
 ### ---------- 6. Platform ----------
 

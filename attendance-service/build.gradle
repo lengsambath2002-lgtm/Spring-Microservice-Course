@@ -1,0 +1,64 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+    id 'io.spring.dependency-management'
+}
+
+group = 'com.lsb'
+version = '0.0.1-SNAPSHOT'
+description = 'attendance service: check-in/out, work schedules, office locations, devices'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// Spring Cloud BOM: picks matching versions for every spring-cloud-* dependency (no versions below)
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+    }
+}
+
+dependencies {
+    // ---------- database (topics 3, 4) ----------
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    runtimeOnly 'org.postgresql:postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testRuntimeOnly 'com.h2database:h2'        // @DataJpaTest uses an in-memory DB, no Postgres needed
+
+    // ---------- calling employee-service and leave-service (topic 8, 12) ----------
+    implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
+    implementation 'io.github.openfeign:feign-micrometer'                     // Feign calls carry the trace id
+    implementation "io.github.resilience4j:resilience4j-spring-boot4:${resilience4jVersion}"
+    implementation 'org.springframework.boot:spring-boot-starter-aspectj'      // AOP for @CircuitBreaker / @Retry
+
+
+    // ---------- shared by every business service ----------
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'                     // /actuator/health
+    implementation 'org.springframework.cloud:spring-cloud-starter-config'                    // config from config-server (topic 11)
+    implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'     // register in Eureka (topic 9)
+    implementation 'org.springframework.boot:spring-boot-starter-zipkin'                      // traces to Zipkin (topic 12)
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server' // JWT check (topic 16, 17)
+    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
+    // Lombok: generates getters, setters and constructors at compile time. Needs both lines.
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'   // security in @WebMvcTest + jwt()
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

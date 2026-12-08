@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import static com.lsb.portal.employee.repository.EmployeeRepository.inDepartment;
+import static com.lsb.portal.employee.repository.EmployeeRepository.isActive;
 import static com.lsb.portal.employee.repository.EmployeeRepository.nameContains;
 
 // Business logic lives here, not in the controller.
@@ -28,8 +29,25 @@ public class EmployeeService {
 
     // Directory: optional filters + paging/sorting from the URL (?page=0&size=5&sort=lastName)
     public Page<EmployeeResponse> search(Long departmentId, String name, Pageable pageable) {
-        return repository.findAll(inDepartment(departmentId).and(nameContains(name)), pageable)
+        return search(departmentId, name, null, pageable);
+    }
+
+    // active: null = everyone, true = current staff, false = deactivated (leavers)
+    public Page<EmployeeResponse> search(Long departmentId, String name, Boolean active, Pageable pageable) {
+        return repository.findAll(inDepartment(departmentId).and(nameContains(name)).and(isActive(active)), pageable)
                 .map(EmployeeMapper::toResponse);
+    }
+
+    // Leavers are deactivated, not deleted (bizweb "remove user"): their history stays readable,
+    // they drop out of approval lines, and an active employee can't keep them as manager.
+    @Transactional
+    public EmployeeResponse setActive(Long id, boolean active) {
+        Employee employee = getOrThrow(id);
+        if (!active && repository.findByManagerId(id).stream().anyMatch(Employee::isActive)) {
+            throw new ConflictException("Employee " + id + " still manages active employees: give them a new manager first");
+        }
+        employee.setActive(active);
+        return EmployeeMapper.toResponse(employee);
     }
 
     public EmployeeResponse findById(Long id) {

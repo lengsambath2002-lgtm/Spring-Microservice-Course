@@ -2,6 +2,7 @@ package com.lsb.portal.leave.service;
 
 import com.lsb.portal.leave.client.EmployeeClient;
 import com.lsb.portal.leave.dto.EmployeeDto;
+import com.lsb.portal.leave.dto.EmployeePage;
 import com.lsb.portal.leave.exception.BadRequestException;
 import feign.FeignException;
 import feign.Request;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +73,16 @@ class EmployeeLookupTest {
     }
 
     @Test
+    void all_readsEveryPage() {
+        EmployeeDto a = new EmployeeDto(1L, "A", "a@lsb.com", null);
+        EmployeeDto b = new EmployeeDto(2L, "B", "b@lsb.com", null);
+        when(client.getEmployees(0, 200)).thenReturn(new EmployeePage(List.of(a), new EmployeePage.PageInfo(200, 0, 2, 2)));
+        when(client.getEmployees(1, 200)).thenReturn(new EmployeePage(List.of(b), new EmployeePage.PageInfo(200, 1, 2, 2)));
+
+        assertThat(lookup.all()).containsExactly(a, b);
+    }
+
+    @Test
     void employeeServiceDown_retriesThenFallsBack() {
         when(client.me()).thenThrow(new RuntimeException("Connection refused"));
 
@@ -82,15 +94,15 @@ class EmployeeLookupTest {
 
     @Test
     void manyFailures_openTheCircuit_andStopCallingEmployeeService() {
-        when(client.getManager(2L)).thenThrow(new RuntimeException("Connection refused"));
+        when(client.getEmployee(2L)).thenThrow(new RuntimeException("Connection refused"));
 
-        lookup.managerOf(2L);                            // 3 failed calls
-        lookup.managerOf(2L);                            // 4th call fails → 4/4 failed → OPEN
+        lookup.employee(2L);                            // 3 failed calls
+        lookup.employee(2L);                            // 4th call fails → 4/4 failed → OPEN
         assertThat(registry.circuitBreaker("employee-service").getState()).isEqualTo(CircuitBreaker.State.OPEN);
 
         clearInvocations(client);
-        assertThat(lookup.managerOf(2L).isKnown()).isFalse();   // answered by the fallback at once...
-        verify(client, never()).getManager(2L);                 // ...without calling employee-service
+        assertThat(lookup.employee(2L).isKnown()).isFalse();   // answered by the fallback at once...
+        verify(client, never()).getEmployee(2L);                 // ...without calling employee-service
     }
 
     @Test

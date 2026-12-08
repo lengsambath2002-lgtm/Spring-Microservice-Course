@@ -39,12 +39,29 @@ public class EmployeeController {
     private final EmployeeService service;
 
     @GetMapping
-    @Operation(summary = "Employee directory with filters and paging, e.g. ?departmentId=1&name=ali&page=0&size=5")
+    @Operation(summary = "Employee directory with filters and paging, e.g. ?departmentId=1&name=ali&active=true&page=0&size=5")
     public Page<EmployeeResponse> search(@RequestParam(required = false) Long departmentId,
                                          @RequestParam(required = false) String name,
+                                         @RequestParam(required = false) Boolean active,
                                          @PageableDefault(size = 20, sort = "lastName", direction = Sort.Direction.ASC)
                                          Pageable pageable) {
-        return service.search(departmentId, name, pageable);
+        return active == null
+                ? service.search(departmentId, name, pageable)
+                : service.search(departmentId, name, active, pageable);
+    }
+
+    @PutMapping("/{id}/deactivate")
+    @PreAuthorize("hasRole('HR_ADMIN')")
+    @Operation(summary = "Deactivate a leaver: kept for history, removed from approval lines (HR_ADMIN)")
+    public EmployeeResponse deactivate(@PathVariable Long id) {
+        return service.setActive(id, false);
+    }
+
+    @PutMapping("/{id}/activate")
+    @PreAuthorize("hasRole('HR_ADMIN')")
+    @Operation(summary = "Activate an employee again (HR_ADMIN)")
+    public EmployeeResponse activate(@PathVariable Long id) {
+        return service.setActive(id, true);
     }
 
     // Declared before /{id} for readability; Spring picks the literal path "me" over the {id} pattern anyway

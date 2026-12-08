@@ -1,0 +1,65 @@
+# approval-service: approval lines + the approval workflow of every request type (leave, overtime...).
+# Rules are data HR edits: /api/approvals/lines, /settings, /types.
+server:
+  port: 8088
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/approval_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  # ---- RabbitMQ (topic 14): every approval change is published ----
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    template:
+      observation-enabled: true
+
+  # ---- Feign (topic 8): calls to employee-service ----
+  cloud:
+    openfeign:
+      client:
+        config:
+          employee-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+
+# ---- Resilience4j (topic 12): one circuit breaker per remote service ----
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+    instances:
+      employee-service:
+        base-config: default
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+    instances:
+      employee-service:
+        base-config: default
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true

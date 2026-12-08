@@ -7,25 +7,49 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long> {
 
     List<LeaveRequest> findByEmployeeKeycloakIdOrderByStartDateDesc(String employeeKeycloakId);
 
-    List<LeaveRequest> findByManagerIdAndStatusOrderByStartDate(Long managerId, LeaveStatus status);
+    // Requests waiting for THIS manager (whoever's turn it is in the approval line)
+    List<LeaveRequest> findByCurrentApproverIdAndStatusOrderByStartDate(Long currentApproverId, LeaveStatus status);
 
-    // Two date ranges overlap when each one starts before the other one ends.
-    // Only PENDING and APPROVED requests count (rejected/cancelled ones free the days again).
+    List<LeaveRequest> findByAwaitingHrTrueAndStatusOrderByStartDate(LeaveStatus status);
+
+    // PENDING / APPROVED requests of one employee that touch [start, end] (same days).
+    // Whether the half days really overlap is checked in Java (see WorkCalendar).
     @Query("""
-           select count(l) > 0 from LeaveRequest l
+           select l from LeaveRequest l
            where l.employeeKeycloakId = :employee
              and l.status in (com.lsb.portal.leave.entity.LeaveStatus.PENDING,
                               com.lsb.portal.leave.entity.LeaveStatus.APPROVED)
              and l.startDate <= :end
              and l.endDate >= :start
            """)
-    boolean existsOverlap(@Param("employee") String employeeKeycloakId,
-                          @Param("start") LocalDate start,
-                          @Param("end") LocalDate end);
+    List<LeaveRequest> findActiveTouching(@Param("employee") String employeeKeycloakId,
+                                          @Param("start") LocalDate start,
+                                          @Param("end") LocalDate end);
+
+    // Leave of one employee and type that counts against the given year (by start date)
+    @Query("""
+           select l from LeaveRequest l
+           where l.employeeId = :employeeId
+             and l.leaveTypeCode = :type
+             and l.status in :statuses
+             and l.startDate >= :from and l.startDate <= :to
+           """)
+    List<LeaveRequest> findForBalance(@Param("employeeId") Long employeeId,
+                                      @Param("type") String leaveTypeCode,
+                                      @Param("statuses") Collection<LeaveStatus> statuses,
+                                      @Param("from") LocalDate from,
+                                      @Param("to") LocalDate to);
+
+    // HR overview: every request that touches the window [from, to]
+    List<LeaveRequest> findByStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(LocalDate to,
+                                                                                                  LocalDate from);
+
+    boolean existsByLeaveTypeCode(String leaveTypeCode);
 }
