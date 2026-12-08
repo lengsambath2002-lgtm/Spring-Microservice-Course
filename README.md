@@ -67,14 +67,14 @@ The whole learning path in one running system. Design: [docs/Mini-Project-Compan
          │                        │ :8082  department_db│                 │ LeaveRequested / LeaveDecided
          │                        └────────────────────┘                  ▼
          │                        ┌────────────────────┐         ┌──────────────────┐
-         └──────────────────────► │ announcement-svc   │         │    RabbitMQ      │ portal.exchange → notification.leave (+ DLQ)
+         └──────────────────────► │ announcement-svc   │         │    RabbitMQ      │ portal.exchange → notification.approvals (+ DLQ)
                                   │ :8085              │         └────────┬─────────┘
                                   └─────────┬──────────┘                  ▼
                                             │ AnnouncementPublished ┌──────────────────────┐
                                             ▼                       │ notification-service │
                                      Kafka "company.announcements" ─►│ :8084                │
                                                                     └──────────────────────┘
- Platform: config-server :8888 (config-repo/) · discovery-server (Eureka) :8761 · zipkin :9411 · postgres :5432
+ Platform: config-server :8888 (config-repo/) · discovery-server (Eureka) :8761 · zipkin :9411 · postgres :5432 · mailpit :8025
 ```
 
 ### Where each topic lives in the code
@@ -91,7 +91,7 @@ The whole learning path in one running system. Design: [docs/Mini-Project-Compan
 | 10 | API Gateway | `api-gateway/`, routes in `config-repo/api-gateway.yml` |
 | 11 | Config server | `config-server/`, `config-repo/*.yml`, each service's `application.yml` (`configserver:` import) |
 | 12 | Circuit breaker + tracing | `leave-service/.../service/EmployeeLookup.java`, `config-repo/leave-service.yml`, Zipkin settings in `config-repo/application.yml` |
-| 13, 14 | Messaging + RabbitMQ | `leave-service/.../messaging/LeaveEventPublisher.java`, `notification-service/.../config/RabbitConfig.java` (queue, binding `leave.*`, DLQ) |
+| 13, 14 | Messaging + RabbitMQ | `leave-service/.../messaging/LeaveEventPublisher.java`, `notification-service/.../config/RabbitConfig.java` (queue, binding `approval.*`, DLQ) |
 | 15 | Kafka | `announcement-service/.../messaging/AnnouncementPublisher.java`, `notification-service/.../messaging/AnnouncementListener.java` |
 | 16, 17 | OAuth2 + Keycloak | `docker/keycloak/company-realm.json`, `*/config/SecurityConfig.java`, `KeycloakRoleConverter.java`, `@PreAuthorize` |
 
@@ -133,7 +133,8 @@ curl -s localhost:8080/api/leaves/team -H "Authorization: Bearer $BOB"          
 curl -s -X PUT localhost:8080/api/leaves/1/approve -H "Authorization: Bearer $BOB"          # 200 (Alice → 403)
 curl -s -X POST localhost:8080/api/announcements -H "Authorization: Bearer $HANA" -H 'Content-Type: application/json' \
   -d '{"title":"Office closed","body":"Closed on Friday","audience":"ALL"}'                 # 202
-docker compose logs notification-service | grep -E "🔔|📢"
+curl -s localhost:8080/api/notifications/me -H "Authorization: Bearer $BOB"           # Bob's inbox
+# every e-mail the portal sends lands in Mailpit: http://localhost:8025
 ```
 
 **Failure drills**
@@ -145,7 +146,7 @@ docker compose logs notification-service | grep -E "🔔|📢"
 | Same dates twice / `endDate` before `startDate` | `409` / `400` (ProblemDetail JSON) |
 | `docker compose stop employee-service`, then request leave a few times | still `201` (fallback, saved as PENDING); `docker exec leave-service curl -s localhost:8083/actuator/health` shows the circuit **OPEN**. After `docker compose start employee-service`, Alice opening `/api/leaves/me` fills in the manager, and Bob sees the requests |
 | `docker compose stop notification-service`, approve a leave, start it again | the message waited in RabbitMQ and is processed |
-| Publish a non-JSON message to `portal.exchange` with key `leave.requested` (RabbitMQ UI) | retried 3×, then in `notification.leave.dlq` |
+| Publish a non-JSON message to `portal.exchange` with key `approval.leave` (RabbitMQ UI) | retried 3×, then in `notification.approvals.dlq` |
 | Zipkin → service `api-gateway` → a `/api/leaves` request | one trace: gateway → leave-service → employee-service → notification-service |
 
 ### Run one service from the IDE
@@ -185,8 +186,12 @@ spring-microservice/
 ├── employee-service/     :8081
 ├── department-service/   :8082
 ├── leave-service/        :8083
-├── notification-service/ :8084
+├── notification-service/ :8084  ← in-app inbox, e-mail, browser web push; HR edits types and templates
 ├── announcement-service/ :8085
+├── attendance-service/   :8086  ← check-in/out, schedules, offices, devices (bizweb port)
+├── overtime-service/     :8087  ← overtime requests, monthly limits (bizweb port)
+├── approval-service/     :8088  ← approval lines per request type + approve/reject workflow (leave, overtime...)
+├── payroll-service/      :8089  ← overtime pay from monthly salaries (not stored), month working days (bizweb port)
 ├── user-service/                  ← course warm-up (became employee-service)
 └── src/                           ← course warm-up app (spring-microservice)
 ```

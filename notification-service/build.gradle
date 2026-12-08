@@ -6,7 +6,7 @@ plugins {
 
 group = 'com.lsb'
 version = '0.0.1-SNAPSHOT'
-description = 'notification service: listens to RabbitMQ and Kafka, no REST API, no database (topics 13, 14, 15)'
+description = 'notification service: in-app notifications, e-mail and web push from approval and announcement events'
 
 java {
     toolchain {
@@ -26,17 +26,35 @@ dependencyManagement {
 }
 
 dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-web'          // only for /actuator over HTTP
+    // ---------- database: the inbox, subscriptions and the HR settings ----------
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    runtimeOnly 'org.postgresql:postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testRuntimeOnly 'com.h2database:h2'
+
+    // ---------- events in: RabbitMQ (approvals, topic 14) and Kafka (announcements, topic 15) ----------
+    implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
+    implementation 'org.springframework.boot:spring-boot-starter-kafka'
+
+    // ---------- notifications out: e-mail (web push needs only the JDK) ----------
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+
+    // ---------- shared by every business service ----------
+    implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'     // RabbitMQ (topic 14). Boot 4.2: starter-amqp is now the generic AMQP 1.0 client
-    implementation 'org.springframework.boot:spring-boot-starter-kafka'        // Kafka (topic 15)
     implementation 'org.springframework.cloud:spring-cloud-starter-config'
     implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'
+    implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
     implementation 'org.springframework.boot:spring-boot-starter-zipkin'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${springdocVersion}"
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

@@ -19,7 +19,7 @@ x-spring-env: &spring-env
   # Keys from the internal address, issuer = the address Postman uses (see config-repo/application.yml)
   KEYCLOAK_JWKS: http://keycloak:8080/realms/company/protocol/openid-connect/certs
   KEYCLOAK_ISSUER: http://localhost:8180/realms/company
-  # 13 containers share Docker Desktop's memory (often only 4 GB): keep every JVM small.
+  # 18 containers share Docker Desktop's memory (often only 4 GB): keep every JVM small.
   # SerialGC uses the least memory; fine for one user. Give Docker 6-8 GB if you can.
   JAVA_TOOL_OPTIONS: "-Xmx192m -Xss512k -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m"
 
@@ -155,6 +155,16 @@ services:
     restart: unless-stopped                  # comes back by itself (e.g. after an out-of-memory kill)
     networks: [backend]
 
+  # Phase 6: catches every e-mail the portal sends (nothing leaves the machine). Inbox: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit
+    ports:
+      - "8025:8025"                          # web UI + API
+      - "1025:1025"                          # SMTP, for services run outside Docker
+    restart: unless-stopped
+    networks: [backend]
+
   # ======================= platform =======================
   # Topic 11: serves config-repo/*.yml.  Try: http://localhost:8888/leave-service/default
   config-server:
@@ -248,6 +258,80 @@ services:
     restart: on-failure
     networks: [backend]
 
+  attendance-service:
+    build:
+      context: .
+      dockerfile: attendance-service/Dockerfile
+    image: lsb23/attendance-service:0.0.1
+    container_name: attendance-service
+    environment:
+      <<: [*spring-env, *db-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8086/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  overtime-service:
+    build:
+      context: .
+      dockerfile: overtime-service/Dockerfile
+    image: lsb23/overtime-service:0.0.1
+    container_name: overtime-service
+    environment:
+      <<: [*spring-env, *db-env, *rabbit-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8087/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  approval-service:
+    build:
+      context: .
+      dockerfile: approval-service/Dockerfile
+    image: lsb23/approval-service:0.0.1
+    container_name: approval-service
+    environment:
+      <<: [*spring-env, *db-env, *rabbit-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8088/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
+  payroll-service:
+    build:
+      context: .
+      dockerfile: payroll-service/Dockerfile
+    image: lsb23/payroll-service:0.0.1
+    container_name: payroll-service
+    environment:
+      <<: [*spring-env, *db-env]
+    depends_on:
+      postgres: { condition: service_healthy }
+      config-server: { condition: service_healthy }
+      discovery-server: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-healthcheck
+      test: ["CMD-SHELL", "curl -fs http://localhost:8089/actuator/health || exit 1"]
+    restart: on-failure
+    networks: [backend]
+
   notification-service:
     build:
       context: .
@@ -255,9 +339,13 @@ services:
     image: lsb23/notification-service:0.0.1
     container_name: notification-service
     environment:
-      <<: [*spring-env, *rabbit-env]
+      <<: [*spring-env, *db-env, *rabbit-env]
       KAFKA_BOOTSTRAP: kafka:29092
+      MAIL_HOST: mailpit                     # production: your SMTP server (MAIL_HOST / MAIL_PORT)
+      MAIL_PORT: 1025
     depends_on:
+      postgres: { condition: service_healthy }
+      mailpit: { condition: service_started }
       rabbitmq: { condition: service_healthy }
       kafka: { condition: service_healthy }
       config-server: { condition: service_healthy }

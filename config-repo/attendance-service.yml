@@ -1,0 +1,64 @@
+# attendance-service (bizweb port, phase 3): check-in/out, work schedules, office locations, devices.
+# Business rules (late grace, geofence, devices...) are NOT here: they are data HR edits
+# through /api/attendance/policy, /schedules, /locations (see AttendancePolicy).
+server:
+  port: 8086
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/attendance_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  # ---- Feign (topic 8): calls to employee-service and leave-service ----
+  cloud:
+    openfeign:
+      client:
+        config:
+          employee-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+          leave-service:
+            connect-timeout: 2000
+            read-timeout: 5000
+
+# ---- Resilience4j (topic 12): one circuit breaker per remote service ----
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+    instances:
+      employee-service:
+        base-config: default
+      leave-service:
+        base-config: default
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+    instances:
+      employee-service:
+        base-config: default
+      leave-service:
+        base-config: default
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true

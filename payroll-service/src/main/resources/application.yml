@@ -1,0 +1,11 @@
+# payroll-service: only the name and WHERE to get the rest of the settings.
+# Everything else (port, datasource, rabbitmq, feign, resilience4j...) is in
+# config-repo/payroll-service.yml + config-repo/application.yml (topic 11).
+spring:
+  application:
+    name: payroll-service
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}

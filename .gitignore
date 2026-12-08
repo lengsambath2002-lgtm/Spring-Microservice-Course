@@ -46,3 +46,6 @@ install.cmd
 
 ### Secrets ###
 .env
+.env.*
+!.env.example
+tools/org-import/data/

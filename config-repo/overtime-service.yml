@@ -1,0 +1,99 @@
+# overtime-service (bizweb port, phase 4): overtime requests, monthly limits, multi-level approval.
+# Business rules (limits per category, max hours, approval levels...) are NOT here: they are data HR edits
+# through /api/overtime/policy, /categories, /limits (see OvertimePolicy).
+server:
+  port: 8087
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/overtime_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  # ---- RabbitMQ (topic 14): approval.overtime events from approval-service (queue overtime.approvals) ----
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    listener:
+      simple:
+        observation-enabled: true
+        default-requeue-rejected: false     # still failing after the retries -> overtime.approvals.dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+
+  # ---- Feign (topic 8): calls to employee-, leave-, attendance- and approval-service ----
+  cloud:
+    openfeign:
+      client:
+        config:
+          employee-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+          leave-service:
+            connect-timeout: 2000
+            read-timeout: 5000
+          attendance-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+          approval-service:                 # approval-service calls us back (approval-check) before answering
+            connect-timeout: 2000
+            read-timeout: 8000
+
+# ---- Resilience4j (topic 12): one circuit breaker per remote service ----
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+    instances:
+      employee-service:
+        base-config: default
+      leave-service:
+        base-config: default
+      attendance-service:
+        base-config: default
+      approval-service:
+        base-config: default
+        ignore-exceptions:                       # a 4xx is approval-service's answer, not a failure
+          - feign.FeignException$FeignClientException
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 300ms
+        ignore-exceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$Forbidden
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+    instances:
+      employee-service:
+        base-config: default
+      leave-service:
+        base-config: default
+      attendance-service:
+        base-config: default
+      approval-service:
+        base-config: default
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true

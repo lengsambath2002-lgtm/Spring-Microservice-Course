@@ -1,0 +1,17 @@
+# Tests run alone: no config-server, no Eureka, no Zipkin, no Keycloak.
+spring:
+  application:
+    name: notification-service
+  cloud:
+    config:
+      enabled: false
+  jpa:
+    open-in-view: false
+eureka:
+  client:
+    enabled: false
+management:
+  tracing:
+    export:
+      zipkin:
+        enabled: false

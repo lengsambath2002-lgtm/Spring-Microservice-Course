@@ -21,6 +21,26 @@ spring:
               uri: lb://leave-service
               predicates:
                 - Path=/api/leaves/**
+            - id: attendance-service
+              uri: lb://attendance-service
+              predicates:
+                - Path=/api/attendance/**
+            - id: overtime-service
+              uri: lb://overtime-service
+              predicates:
+                - Path=/api/overtime/**
+            - id: approval-service
+              uri: lb://approval-service
+              predicates:
+                - Path=/api/approvals/**
+            - id: payroll-service
+              uri: lb://payroll-service
+              predicates:
+                - Path=/api/payroll/**
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
             - id: announcement-service
               uri: lb://announcement-service
               predicates:
@@ -44,6 +64,41 @@ spring:
               uri: lb://leave-service
               predicates:
                 - Path=/leave-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /attendance-service/v3/api-docs → attendance-service's /v3/api-docs
+            - id: attendance-service-docs
+              uri: lb://attendance-service
+              predicates:
+                - Path=/attendance-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /overtime-service/v3/api-docs → overtime-service's /v3/api-docs
+            - id: overtime-service-docs
+              uri: lb://overtime-service
+              predicates:
+                - Path=/overtime-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /approval-service/v3/api-docs → approval-service's /v3/api-docs
+            - id: approval-service-docs
+              uri: lb://approval-service
+              predicates:
+                - Path=/approval-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /payroll-service/v3/api-docs → payroll-service's /v3/api-docs
+            - id: payroll-service-docs
+              uri: lb://payroll-service
+              predicates:
+                - Path=/payroll-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            # Swagger: /notification-service/v3/api-docs → notification-service's /v3/api-docs
+            - id: notification-service-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/notification-service/v3/api-docs
               filters:
                 - SetPath=/v3/api-docs
             # Swagger: /announcement-service/v3/api-docs → announcement-service's /v3/api-docs
@@ -70,8 +125,18 @@ springdoc:
         url: /department-service/v3/api-docs
       - name: leave-service
         url: /leave-service/v3/api-docs
+      - name: attendance-service
+        url: /attendance-service/v3/api-docs
+      - name: overtime-service
+        url: /overtime-service/v3/api-docs
+      - name: approval-service
+        url: /approval-service/v3/api-docs
+      - name: payroll-service
+        url: /payroll-service/v3/api-docs
       - name: announcement-service
         url: /announcement-service/v3/api-docs
+      - name: notification-service
+        url: /notification-service/v3/api-docs
 
 management:
   endpoints:
